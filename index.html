@@ -18,7 +18,6 @@
       --text: #f1f5f9;
       --muted: #94a3b8;
       --accent: #00f5d4;
-      --pulse: #39ff14;
       --vfd-font: "Orbitron", "Courier New", monospace;
     }
     * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
@@ -32,8 +31,8 @@
     button { background: #182232; color: var(--text); border: 1px solid var(--border); min-height: 42px; padding: 8px 14px; border-radius: 10px; font-size: 0.86rem; font-weight: 600; cursor: pointer; touch-action: manipulation; transition: transform 0.1s ease, border-color 0.15s ease; }
     button:hover { border-color: var(--accent); }
     button:active { transform: scale(0.97); }
-    button.primary { background: linear-gradient(135deg, #00bbf9, #9b5de5); border: none; color: #fff; }
-    button.primary.listening { background: linear-gradient(135deg, #059669, #00bbf9); }
+    button.primary { background: linear-gradient(135deg, #00bbf9, #ff007f); border: none; color: #fff; }
+    button.primary.listening { background: linear-gradient(135deg, #00f5d4, #00bbf9); color: #05070a; }
     .filter-bar { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 12px; background: var(--panel); border: 1px solid var(--border); padding: 10px 16px; border-radius: 14px; }
     .slider-group { display: flex; flex-direction: column; gap: 5px; }
     .slider-label { display: flex; justify-content: space-between; font-size: 0.75rem; color: var(--muted); font-weight: 600; text-transform: uppercase; letter-spacing: 0.5px; }
@@ -54,12 +53,12 @@
     .vfd-value { font-family: var(--vfd-font); font-size: clamp(1.95rem, 3.4vw, 2.6rem); font-weight: 800; color: #00f5d4; text-shadow: 0 0 10px rgba(0, 245, 212, 0.75), 0 0 22px rgba(255, 0, 127, 0.45); letter-spacing: 1.5px; text-align: center; font-variant-numeric: tabular-nums; }
     .vfd-pill { margin-top: 8px; font-family: var(--vfd-font); font-size: 0.78rem; font-weight: 600; color: #ff70b8; background: rgba(255, 0, 127, 0.14); border: 1px solid rgba(255, 0, 127, 0.4); padding: 4px 12px; border-radius: 6px; letter-spacing: 1px; }
 
-    .visualizer-card { background: var(--panel); border: 1px solid var(--border); border-radius: 16px; padding: 12px; display: flex; flex-direction: column; gap: 8px; }
+    .visualizer-card { background: var(--panel); border: 1px solid var(--border); border-radius: 16px; padding: 12px; display: flex; flex-direction: column; gap: 10px; }
+    #eqCanvas { width: 100%; height: 280px; display: block; border-radius: 10px; background: #030407; }
     .viz-toolbar { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; }
     .mode-pills { display: flex; flex-wrap: wrap; gap: 6px; }
     .mode-btn { min-height: 32px; padding: 4px 11px; font-size: 0.78rem; border-radius: 8px; background: #131b29; }
     .mode-btn.active { background: rgba(255, 0, 127, 0.16); border-color: #ff007f; color: #ff70b8; }
-    #eqCanvas { width: 100%; height: 280px; display: block; border-radius: 10px; background: #030407; }
     .status-bar { font-size: 0.76rem; color: var(--muted); text-align: center; }
   </style>
 </head>
@@ -68,7 +67,7 @@
     <header>
       <div class="title-group">
         <h1>Music Machine</h1>
-        <p>90s Digital Rack, Tempo, Key & Banded Spectrum</p>
+        <p>90s Digital Rack, Key, Tempo & 5-Band Spectrum</p>
       </div>
       <div class="controls">
         <button id="micBtn" class="primary">Start Mic</button>
@@ -96,7 +95,17 @@
       </div>
     </div>
 
+    <!-- KEY above TEMPO -->
     <div class="console-rack">
+      <div class="card">
+        <div class="card-header"><span>Key</span><span id="keyConfidence" class="sub-tag">--</span></div>
+        <div class="vfd-box">
+          <div id="keyDisplay" class="vfd-value">--</div>
+          <div id="camelotDisplay" class="vfd-pill">CAMELOT --</div>
+        </div>
+        <div class="dial-footer"><span class="sub-tag">90s VFD Lock</span><span class="sub-tag">Hysteresis Filter</span></div>
+      </div>
+
       <div class="card">
         <div class="card-header"><span>Tempo</span><div id="beatLed" class="beat-led" title="Beat Pulse"></div></div>
         <div class="vfd-box">
@@ -108,18 +117,11 @@
           <div class="mini-btns"><button id="halfBtn">½×</button><button id="doubleBtn">2×</button></div>
         </div>
       </div>
-
-      <div class="card">
-        <div class="card-header"><span>Key</span><span id="keyConfidence" class="sub-tag">--</span></div>
-        <div class="vfd-box">
-          <div id="keyDisplay" class="vfd-value">--</div>
-          <div id="camelotDisplay" class="vfd-pill">CAMELOT --</div>
-        </div>
-        <div class="dial-footer"><span class="sub-tag">90s VFD Lock</span><span class="sub-tag">Hysteresis Filter</span></div>
-      </div>
     </div>
 
+    <!-- Display Screen on Top, Options Below -->
     <div class="visualizer-card">
+      <canvas id="eqCanvas"></canvas>
       <div class="viz-toolbar">
         <span style="font-size:0.74rem; text-transform:uppercase; letter-spacing:1px; color:var(--muted); font-weight:700;">Visualizer Display</span>
         <div class="mode-pills">
@@ -131,8 +133,9 @@
           <button class="mode-btn" data-mode="tunnel">Ring Tunnel</button>
           <button class="mode-btn" data-mode="grid3d">3D Grid</button>
           <button class="mode-btn" data-mode="lava">Lava Lamp</button>
-       </div>
-      <canvas id="eqCanvas"></canvas>
+          <button class="mode-btn" data-mode="sphere">Radial Sphere</button>
+        </div>
+      </div>
     </div>
 
     <div id="statusBar" class="status-bar">Ready. Choose "Start Mic" for external speakers or "System Audio" for direct playback.</div>

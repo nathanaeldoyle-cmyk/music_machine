@@ -58,17 +58,18 @@ const CAMELOT_MAP = {
   'A Major': '11B', 'F# Minor': '11A', 'E Major': '12B', 'C# Minor': '12A'
 };
 
+// Cohesive 5-color palette: Magenta, Tangerine, Yellow, Cyan-Blue, Teal (plus White & Deep Blue for 3D Grid)
 const GRID_PALETTE = [
-  '#ff007f', '#00f5d4', '#ef4444', '#ffffff', '#9b5de5',
-  '#38bdf8', '#fee440', '#ec4899', '#1e1b4b', '#172554'
+  '#ff007f', '#00f5d4', '#fee440', '#ffffff',
+  '#38bdf8', '#ff8c00', '#00bbf9', '#172554'
 ];
 
 const LAVA_COLORS = [
-  { core: '#ff007f', edge: '#9b5de5' },
-  { core: '#ff9e00', edge: '#ff007f' },
+  { core: '#ff007f', edge: '#ff8c00' },
+  { core: '#fee440', edge: '#ff8c00' },
   { core: '#00f5d4', edge: '#00bbf9' },
-  { core: '#fee440', edge: '#ff9e00' },
-  { core: '#39ff14', edge: '#00f5d4' }
+  { core: '#38bdf8', edge: '#00f5d4' },
+  { core: '#ff8c00', edge: '#ff007f' }
 ];
 
 let chromaAccumulator = new Array(12).fill(0);
@@ -347,10 +348,10 @@ function detectBeat(freqData) {
 function updateBeatLedDecay() {
   if (beatGlow > 0.01) {
     beatGlow *= 0.88;
-    const g = Math.round(28 + beatGlow * 227);
-    const r = Math.round(20 + beatGlow * 37);
-    beatLed.style.background = `rgb(${r}, ${g}, 20)`;
-    beatLed.style.boxShadow = `0 0 ${Math.round(beatGlow * 16)}px rgba(57, 255, 20, ${beatGlow.toFixed(2)})`;
+    const b = Math.round(36 + beatGlow * 213);
+    const g = Math.round(28 + beatGlow * 159);
+    beatLed.style.background = `rgb(0, ${g}, ${b})`;
+    beatLed.style.boxShadow = `0 0 ${Math.round(beatGlow * 16)}px rgba(0, 187, 249, ${beatGlow.toFixed(2)})`;
   } else {
     beatGlow = 0;
     beatLed.style.background = '#141c24';
@@ -358,14 +359,13 @@ function updateBeatLedDecay() {
   }
 }
 
+// 5-Band Spectrum Palette: Magenta, Tangerine, Yellow, Cyan-Blue, Teal
 function getRetro90sBandColor(ratio) {
-  if (ratio < 0.14) return '#9b5de5';
-  if (ratio < 0.28) return '#ff007f';
-  if (ratio < 0.44) return '#ff9e00';
-  if (ratio < 0.60) return '#fee440';
-  if (ratio < 0.75) return '#39ff14';
-  if (ratio < 0.89) return '#00bbf9';
-  return '#00f5d4';
+  if (ratio < 0.20) return '#ff007f'; // Band 1: Hot 90s Magenta (Bottom)
+  if (ratio < 0.40) return '#ff8c00'; // Band 2: Sunset Tangerine
+  if (ratio < 0.60) return '#fee440'; // Band 3: Arcade Laser Yellow
+  if (ratio < 0.80) return '#00bbf9'; // Band 4: Hyper Cyan-Blue
+  return '#00f5d4';                   // Band 5: Electric Teal (Top Peak)
 }
 
 function drawMainVisualizer(freqData, timeData, bufferLength) {
@@ -467,6 +467,7 @@ function drawMainVisualizer(freqData, timeData, bufferLength) {
           eqCtx.fillRect(xLeft, peakY, barWidth, 2);
         }
       } else {
+        // Mirrored Banded (Magenta, Tangerine, Yellow, Cyan-Blue, Teal)
         const halfH = (h - 14) / 2;
         const lineH = norm * halfH;
         const centerY = h / 2;
@@ -476,17 +477,17 @@ function drawMainVisualizer(freqData, timeData, bufferLength) {
 
         const grad = eqCtx.createLinearGradient(0, centerY - lineH, 0, centerY + lineH);
         if (freqRatio < 0.35) {
-          grad.addColorStop(0.0, '#9b5de5');
-          grad.addColorStop(0.5, '#00f5d4');
-          grad.addColorStop(1.0, '#39ff14');
-        } else if (freqRatio < 0.72) {
           grad.addColorStop(0.0, '#ff007f');
-          grad.addColorStop(0.5, '#00bbf9');
+          grad.addColorStop(0.5, '#00f5d4');
           grad.addColorStop(1.0, '#ff007f');
+        } else if (freqRatio < 0.72) {
+          grad.addColorStop(0.0, '#ff8c00');
+          grad.addColorStop(0.5, '#00bbf9');
+          grad.addColorStop(1.0, '#ff8c00');
         } else {
-          grad.addColorStop(0.0, '#ef4444');
-          grad.addColorStop(0.5, '#fee440');
-          grad.addColorStop(1.0, '#ef4444');
+          grad.addColorStop(0.0, '#fee440');
+          grad.addColorStop(0.5, '#ff8c00');
+          grad.addColorStop(1.0, '#fee440');
         }
 
         eqCtx.fillStyle = grad;
@@ -533,11 +534,11 @@ function drawMainVisualizer(freqData, timeData, bufferLength) {
 
     eqCtx.lineWidth = 2.5;
     const grad = eqCtx.createLinearGradient(0, 0, w, 0);
-    grad.addColorStop(0.0, '#9b5de5');
-    grad.addColorStop(0.25, '#ff007f');
-    grad.addColorStop(0.5, '#fee440');
-    grad.addColorStop(0.75, '#39ff14');
-    grad.addColorStop(1.0, '#00f5d4');
+    grad.addColorStop(0.00, '#ff007f');
+    grad.addColorStop(0.25, '#ff8c00');
+    grad.addColorStop(0.50, '#fee440');
+    grad.addColorStop(0.75, '#00bbf9');
+    grad.addColorStop(1.00, '#00f5d4');
     eqCtx.strokeStyle = grad;
 
     eqCtx.beginPath();
@@ -562,8 +563,8 @@ function drawMainVisualizer(freqData, timeData, bufferLength) {
 
     const baseGrad = eqCtx.createLinearGradient(0, 0, w, 0);
     baseGrad.addColorStop(0.0, 'rgba(0, 187, 249, 0.25)');
-    baseGrad.addColorStop(0.5, 'rgba(155, 93, 229, 0.55)');
-    baseGrad.addColorStop(1.0, 'rgba(255, 0, 127, 0.25)');
+    baseGrad.addColorStop(0.5, 'rgba(255, 0, 127, 0.55)');
+    baseGrad.addColorStop(1.0, 'rgba(0, 245, 212, 0.25)');
     eqCtx.strokeStyle = baseGrad;
     eqCtx.lineWidth = 1.2;
     eqCtx.beginPath();
@@ -590,11 +591,11 @@ function drawMainVisualizer(freqData, timeData, bufferLength) {
       const alpha = 0.88 - depthRatio * 0.62;
 
       const waveGrad = eqCtx.createLinearGradient(0, 0, w, 0);
-      waveGrad.addColorStop(0.0, `rgba(255, 0, 140, ${alpha})`);
-      waveGrad.addColorStop(0.30, `rgba(185, 75, 245, ${alpha})`);
-      waveGrad.addColorStop(0.50, `rgba(0, 210, 255, ${alpha})`);
-      waveGrad.addColorStop(0.70, `rgba(185, 75, 245, ${alpha})`);
-      waveGrad.addColorStop(1.0, `rgba(255, 0, 140, ${alpha})`);
+      waveGrad.addColorStop(0.0, `rgba(255, 0, 127, ${alpha})`);
+      waveGrad.addColorStop(0.30, `rgba(255, 140, 0, ${alpha})`);
+      waveGrad.addColorStop(0.50, `rgba(0, 245, 212, ${alpha})`);
+      waveGrad.addColorStop(0.70, `rgba(255, 140, 0, ${alpha})`);
+      waveGrad.addColorStop(1.0, `rgba(255, 0, 127, ${alpha})`);
 
       eqCtx.strokeStyle = waveGrad;
       eqCtx.lineWidth = s === 0 ? 1.8 : 1.05;
@@ -631,7 +632,7 @@ function drawMainVisualizer(freqData, timeData, bufferLength) {
     }
 
     const bgGlow = eqCtx.createRadialGradient(w * 0.5, h * 0.5, 10, w * 0.5, h * 0.5, w * 0.55);
-    bgGlow.addColorStop(0, 'rgba(88, 28, 135, 0.24)');
+    bgGlow.addColorStop(0, 'rgba(255, 0, 127, 0.16)');
     bgGlow.addColorStop(1, 'rgba(3, 4, 7, 0)');
     eqCtx.fillStyle = bgGlow;
     eqCtx.fillRect(0, 0, w, h);
@@ -665,7 +666,7 @@ function drawMainVisualizer(freqData, timeData, bufferLength) {
 
       const colorWave = Math.sin(i * 0.48 - oscPhase * 1.4);
       const isCyan = colorWave > 0;
-      const strokeColor = isCyan ? 'rgba(56, 189, 248, 0.72)' : 'rgba(232, 121, 249, 0.72)';
+      const strokeColor = isCyan ? 'rgba(0, 245, 212, 0.72)' : 'rgba(255, 0, 127, 0.72)';
       const glowColor = isCyan ? '#00bbf9' : '#ff007f';
 
       eqCtx.strokeStyle = strokeColor;
@@ -680,7 +681,6 @@ function drawMainVisualizer(freqData, timeData, bufferLength) {
 
     eqCtx.restore();
   } else if (vizMode === 'grid3d') {
-    // Reversed Star Wars-Style Perspective Grid crawling away toward the Y vanishing point
     const cols = eqCanvas.clientWidth < 520 ? 18 : 28;
     const rows = 28;
     gridScroll += 0.24 * oscSpeed;
@@ -809,6 +809,28 @@ function drawMainVisualizer(freqData, timeData, bufferLength) {
     }
 
     eqCtx.restore();
+  } else if (vizMode === 'sphere') {
+    const cx = w / 2;
+    const cy = h / 2;
+    const baseR = Math.min(w, h) * 0.24;
+    const spikes = 96;
+    const radialStep = Math.max(1, Math.floor((bufferLength * 0.45) / spikes));
+
+    for (let i = 0; i < spikes; i++) {
+      let sum = 0;
+      for (let j = 0; j < radialStep; j++) sum += freqData[i * radialStep + j] || 0;
+      let norm = (sum / radialStep) / 255;
+      norm = norm <= noiseGatePct ? 0 : (norm - noiseGatePct) / (1 - noiseGatePct);
+
+      const angle = (i / spikes) * Math.PI * 2 - Math.PI / 2 + oscPhase * 0.15;
+      const spikeLen = norm * (Math.min(w, h) * 0.23) * (0.65 + 0.35 * oscHeight);
+      eqCtx.strokeStyle = getRetro90sBandColor(norm);
+      eqCtx.lineWidth = 2.6;
+      eqCtx.beginPath();
+      eqCtx.moveTo(cx + Math.cos(angle) * baseR, cy + Math.sin(angle) * baseR);
+      eqCtx.lineTo(cx + Math.cos(angle) * (baseR + spikeLen), cy + Math.sin(angle) * (baseR + spikeLen));
+      eqCtx.stroke();
+    }
   }
 }
 
