@@ -1,0 +1,540 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Music Machine — Live BPM, Key & Equalizer</title>
+  <script src="https://jsdelivr.net"></script>
+  <style>
+    :root {
+      --bg: #0b0e14;
+      --panel: #131822;
+      --border: #1f293a;
+      --text: #e6edf3;
+      --muted: #8b949e;
+      --accent: #00f0ff;
+      --accent2: #7c3aed;
+      --pulse: #10b981;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      background-color: var(--bg);
+      color: var(--text);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      min-height: 100vh;
+      padding: 24px;
+    }
+
+    .container {
+      width: 100%;
+      max-width: 960px;
+      display: flex;
+      flex-direction: column;
+      gap: 20px;
+    }
+
+    header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 12px;
+      background: var(--panel);
+      border: 1px solid var(--border);
+      padding: 16px 24px;
+      border-radius: 12px;
+    }
+
+    .title-group h1 {
+      font-size: 1.25rem;
+      font-weight: 600;
+      letter-spacing: 0.5px;
+    }
+
+    .title-group p {
+      font-size: 0.85rem;
+      color: var(--muted);
+      margin-top: 2px;
+    }
+
+    .controls {
+      display: flex;
+      gap: 10px;
+    }
+
+    button {
+      background: #1c2433;
+      color: var(--text);
+      border: 1px solid var(--border);
+      padding: 10px 18px;
+      border-radius: 8px;
+      font-size: 0.9rem;
+      font-weight: 600;
+      cursor: pointer;
+      transition: all 0.15s ease;
+    }
+
+    button:hover {
+      border-color: var(--accent);
+      background: #232d40;
+    }
+
+    button.primary {
+      background: linear-gradient(135deg, #0284c7, #6d28d9);
+      border: none;
+      color: #fff;
+    }
+
+    button.primary:hover {
+      opacity: 0.92;
+    }
+
+    .readouts {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+      gap: 20px;
+    }
+
+    .card {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 24px;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      position: relative;
+    }
+
+    .card-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 0.85rem;
+      text-transform: uppercase;
+      letter-spacing: 1px;
+      color: var(--muted);
+    }
+
+    .beat-led {
+      width: 12px;
+      height: 12px;
+      border-radius: 50%;
+      background: #222c3c;
+      transition: background 0.08s ease, box-shadow 0.08s ease;
+    }
+
+    .beat-led.active {
+      background: var(--pulse);
+      box-shadow: 0 0 12px var(--pulse);
+    }
+
+    .big-value {
+      font-size: 3.75rem;
+      font-weight: 700;
+      margin: 16px 0;
+      font-variant-numeric: tabular-nums;
+      letter-spacing: -1px;
+    }
+
+    .sub-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .pill {
+      background: rgba(0, 240, 255, 0.1);
+      color: var(--accent);
+      border: 1px solid rgba(0, 240, 255, 0.3);
+      padding: 4px 12px;
+      border-radius: 999px;
+      font-size: 0.9rem;
+      font-weight: 600;
+    }
+
+    .mini-btns {
+      display: flex;
+      gap: 6px;
+    }
+
+    .mini-btns button {
+      padding: 6px 12px;
+      font-size: 0.8rem;
+    }
+
+    .visualizer-card {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 20px;
+    }
+
+    canvas {
+      width: 100%;
+      height: 280px;
+      display: block;
+      border-radius: 8px;
+      background: #080a0f;
+    }
+
+    .status-bar {
+      font-size: 0.8rem;
+      color: var(--muted);
+      text-align: right;
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header>
+      <div class="title-group">
+        <h1>Music Machine</h1>
+        <p>Real-time Microphone BPM, Musical Key & Spectrum Equalizer</p>
+      </div>
+      <div class="controls">
+        <button id="startBtn" class="primary">Start Mic Listening</button>
+        <button id="resetBtn">Reset Track</button>
+      </div>
+    </header>
+
+    <div class="readouts">
+      <!-- BPM Card -->
+      <div class="card">
+        <div class="card-header">
+          <span>Tempo / BPM</span>
+          <div id="beatLed" class="beat-led" title="Beat Pulse"></div>
+        </div>
+        <div id="bpmDisplay" class="big-value">--.-</div>
+        <div class="sub-row">
+          <span id="bpmConfidence" style="font-size: 0.85rem; color: var(--muted);">Waiting for audio...</span>
+          <div class="mini-btns">
+            <button id="halfBtn" title="Halve BPM">½×</button>
+            <button id="doubleBtn" title="Double BPM">2×</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Key Card -->
+      <div class="card">
+        <div class="card-header">
+          <span>Musical Key</span>
+          <span id="keyConfidence" style="font-size: 0.8rem;">--</span>
+        </div>
+        <div id="keyDisplay" class="big-value">--</div>
+        <div class="sub-row">
+          <span id="camelotDisplay" class="pill">Camelot: --</span>
+          <span style="font-size: 0.85rem; color: var(--muted);">Chroma Profile</span>
+        </div>
+      </div>
+    </div>
+
+    <!-- Equalizer Visualizer -->
+    <div class="visualizer-card">
+      <canvas id="eqCanvas"></canvas>
+    </div>
+
+    <div id="statusBar" class="status-bar">Ready. Click "Start Mic Listening" to begin.</div>
+  </div>
+
+  <script>
+    const startBtn = document.getElementById('startBtn');
+    const resetBtn = document.getElementById('resetBtn');
+    const halfBtn = document.getElementById('halfBtn');
+    const doubleBtn = document.getElementById('doubleBtn');
+    const bpmDisplay = document.getElementById('bpmDisplay');
+    const bpmConfidence = document.getElementById('bpmConfidence');
+    const keyDisplay = document.getElementById('keyDisplay');
+    const camelotDisplay = document.getElementById('camelotDisplay');
+    const keyConfidence = document.getElementById('keyConfidence');
+    const beatLed = document.getElementById('beatLed');
+    const statusBar = document.getElementById('statusBar');
+    const canvas = document.getElementById('eqCanvas');
+    const ctx = canvas.getContext('2d');
+
+    let audioCtx = null;
+    let analyser = null;
+    let meydaAnalyzer = null;
+    let isRunning = false;
+
+    // BPM Variables
+    let beatTimes = [];
+    let energyHistory = [];
+    let lastBeatTime = 0;
+    let bpmMultiplier = 1;
+    let rawBpm = 0;
+
+    // Key Detection (Krumhansl-Schmuckler Profiles)
+    const NOTES = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
+    const MAJOR_PROFILE = [6.35, 2.23, 3.48, 2.33, 4.38, 4.09, 2.52, 5.19, 2.39, 3.66, 2.29, 2.88];
+    const MINOR_PROFILE = [6.33, 2.68, 3.52, 5.38, 2.60, 3.53, 2.54, 4.75, 3.98, 2.69, 3.34, 3.17];
+
+    const CAMELOT_MAP = {
+      'B Major': '1B', 'G# Minor': '1A',
+      'F# Major': '2B', 'D# Minor': '2A',
+      'C# Major': '3B', 'A# Minor': '3A',
+      'G# Major': '4B', 'F Minor': '4A',
+      'D# Major': '5B', 'C Minor': '5A',
+      'A# Major': '6B', 'G Minor': '6A',
+      'F Major': '7B', 'D Minor': '7A',
+      'C Major': '8B', 'A Minor': '8A',
+      'G Major': '9B', 'E Minor': '9A',
+      'D Major': '10B', 'B Minor': '10A',
+      'A Major': '11B', 'F# Minor': '11A',
+      'E Major': '12B', 'C# Minor': '12A'
+    };
+
+    let chromaAccumulator = new Array(12).fill(0);
+    let chromaFrames = 0;
+
+    // Peak hold bars for EQ
+    let peakHeights = [];
+
+    function resizeCanvas() {
+      canvas.width = canvas.clientWidth * window.devicePixelRatio;
+      canvas.height = canvas.clientHeight * window.devicePixelRatio;
+    }
+    window.addEventListener('resize', resizeCanvas);
+    resizeCanvas();
+
+    function resetStats() {
+      beatTimes = [];
+      energyHistory = [];
+      lastBeatTime = 0;
+      rawBpm = 0;
+      bpmMultiplier = 1;
+      chromaAccumulator = new Array(12).fill(0);
+      chromaFrames = 0;
+      bpmDisplay.textContent = '--.-';
+      bpmConfidence.textContent = 'Listening for beats...';
+      keyDisplay.textContent = '--';
+      camelotDisplay.textContent = 'Camelot: --';
+      keyConfidence.textContent = '--';
+    }
+
+    resetBtn.addEventListener('click', resetStats);
+
+    halfBtn.addEventListener('click', () => {
+      bpmMultiplier *= 0.5;
+      updateBpmUI();
+    });
+
+    doubleBtn.addEventListener('click', () => {
+      bpmMultiplier *= 2;
+      updateBpmUI();
+    });
+
+    function updateBpmUI() {
+      if (rawBpm > 0) {
+        const adjusted = (rawBpm * bpmMultiplier).toFixed(1);
+        bpmDisplay.textContent = adjusted;
+      }
+    }
+
+    function correlate(arr1, arr2) {
+      let n = arr1.length;
+      let mean1 = arr1.reduce((a, b) => a + b) / n;
+      let mean2 = arr2.reduce((a, b) => a + b) / n;
+      let num = 0, den1 = 0, den2 = 0;
+      for (let i = 0; i < n; i++) {
+        let d1 = arr1[i] - mean1;
+        let d2 = arr2[i] - mean2;
+        num += d1 * d2;
+        den1 += d1 * d1;
+        den2 += d2 * d2;
+      }
+      return num / Math.sqrt(den1 * den2 || 1);
+    }
+
+    function estimateKey(chroma) {
+      let bestKey = '';
+      let bestScore = -Infinity;
+
+      for (let shift = 0; shift < 12; shift++) {
+        const rotated = chroma.map((_, i) => chroma[(i + shift) % 12]);
+        const majScore = correlate(rotated, MAJOR_PROFILE);
+        const minScore = correlate(rotated, MINOR_PROFILE);
+
+        if (majScore > bestScore) {
+          bestScore = majScore;
+          bestKey = `${NOTES[shift]} Major`;
+        }
+        if (minScore > bestScore) {
+          bestScore = minScore;
+          bestKey = `${NOTES[shift]} Minor`;
+        }
+      }
+      return { key: bestKey, score: bestScore };
+    }
+
+    function detectBeat(freqData) {
+      let bassSum = 0;
+      const bassBins = 12;
+      for (let i = 1; i <= bassBins; i++) {
+        bassSum += freqData[i];
+      }
+      const instantEnergy = bassSum / bassBins;
+
+      energyHistory.push(instantEnergy);
+      if (energyHistory.length > 45) energyHistory.shift();
+
+      const avgEnergy = energyHistory.reduce((a, b) => a + b, 0) / energyHistory.length;
+      const now = performance.now();
+
+      if (instantEnergy > avgEnergy * 1.32 && instantEnergy > 90 && (now - lastBeatTime) > 270) {
+        lastBeatTime = now;
+        beatLed.classList.add('active');
+        setTimeout(() => beatLed.classList.remove('active'), 90);
+
+        beatTimes.push(now);
+        if (beatTimes.length > 24) beatTimes.shift();
+
+        if (beatTimes.length >= 4) {
+          let intervals = [];
+          for (let i = 1; i < beatTimes.length; i++) {
+            const diff = beatTimes[i] - beatTimes[i - 1];
+            if (diff > 270 && diff < 1500) intervals.push(diff);
+          }
+
+          if (intervals.length >= 3) {
+            intervals.sort((a, b) => a - b);
+            const medianInterval = intervals[Math.floor(intervals.length / 2)];
+            let detected = 60000 / medianInterval;
+
+            while (detected < 75) detected *= 2;
+            while (detected > 165) detected /= 2;
+
+            rawBpm = detected;
+            updateBpmUI();
+            bpmConfidence.textContent = `Locked (${intervals.length} beats sampled)`;
+          }
+        }
+      }
+    }
+
+    function drawVisualizer() {
+      if (!isRunning) return;
+      requestAnimationFrame(drawVisualizer);
+
+      const bufferLength = analyser.frequencyBinCount;
+      const dataArray = new Uint8Array(bufferLength);
+      analyser.getByteFrequencyData(dataArray);
+
+      detectBeat(dataArray);
+
+      const w = canvas.width;
+      const h = canvas.height;
+      ctx.clearRect(0, 0, w, h);
+
+      ctx.strokeStyle = '#151c28';
+      ctx.lineWidth = 1;
+      for (let y = 0; y < h; y += h / 4) {
+        ctx.beginPath();
+        ctx.moveTo(0, y);
+        ctx.lineTo(w, y);
+        ctx.stroke();
+      }
+
+      const bars = 72;
+      const step = Math.floor((bufferLength * 0.65) / bars);
+      const barWidth = (w / bars) - 4;
+
+      if (peakHeights.length !== bars) {
+        peakHeights = new Array(bars).fill(0);
+      }
+
+      for (let i = 0; i < bars; i++) {
+        let sum = 0;
+        for (let j = 0; j < step; j++) {
+          sum += dataArray[i * step + j];
+        }
+        const avg = sum / step;
+        const barHeight = (avg / 255) * (h - 20);
+        const x = i * (barWidth + 4) + 2;
+        const y = h - barHeight;
+
+        const grad = ctx.createLinearGradient(0, h, 0, 0);
+        grad.addColorStop(0, '#0284c7');
+        grad.addColorStop(0.6, '#00f0ff');
+        grad.addColorStop(1, '#a855f7');
+
+        ctx.fillStyle = grad;
+        ctx.fillRect(x, y, barWidth, barHeight);
+
+        if (barHeight > peakHeights[i]) {
+          peakHeights[i] = barHeight;
+        } else {
+          peakHeights[i] = Math.max(0, peakHeights[i] - 1.5);
+        }
+
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(x, h - peakHeights[i] - 3, barWidth, 2);
+      }
+    }
+
+    startBtn.addEventListener('click', async () => {
+      if (isRunning) return;
+
+      try {
+        const stream = await navigator.mediaDevices.getUserMedia({
+          audio: {
+            echoCancellation: false,
+            noiseSuppression: false,
+            autoGainControl: false
+          }
+        });
+
+        audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+        const source = audioCtx.createMediaStreamSource(stream);
+
+        analyser = audioCtx.createAnalyser();
+        analyser.fftSize = 2048;
+        analyser.smoothingTimeConstant = 0.8;
+        source.connect(analyser);
+
+        if (typeof Meyda !== 'undefined') {
+          meydaAnalyzer = Meyda.createMeydaAnalyzer({
+            audioContext: audioCtx,
+            source: source,
+            bufferSize: 4096,
+            featureExtractors: ['chroma', 'rms'],
+            callback: (features) => {
+              if (!features || features.rms < 0.008) return;
+
+              for (let i = 0; i < 12; i++) {
+                chromaAccumulator[i] = chromaAccumulator[i] * 0.96 + features.chroma[i];
+              }
+              chromaFrames++;
+
+              if (chromaFrames % 15 === 0) {
+                const result = estimateKey(chromaAccumulator);
+                keyDisplay.textContent = result.key;
+                camelotDisplay.textContent = `Camelot: ${CAMELOT_MAP[result.key] || '--'}`;
+                const confPct = Math.min(99, Math.max(10, Math.round(result.score * 100)));
+                keyConfidence.textContent = `Match: ${confPct}%`;
+              }
+            }
+          });
+          meydaAnalyzer.start();
+        } else {
+          statusBar.textContent = 'Warning: Key detection library could not load from CDN.';
+        }
+
+        isRunning = true;
+        startBtn.textContent = 'Listening Live...';
+        statusBar.textContent = 'Active: Raw microphone input enabled (voice filters bypassed).';
+        drawVisualizer();
+      } catch (err) {
+        statusBar.textContent = `Microphone error: ${err.message}`;
+      }
+    });
+  </script>
+</body>
+</html>
