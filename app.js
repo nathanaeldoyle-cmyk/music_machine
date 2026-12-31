@@ -82,6 +82,10 @@ const GRID_PALETTE = [
   '#38bdf8', '#ff8c00', '#00bbf9', '#172554'
 ];
 
+const WIRE_PALETTE = [
+  '#00f5d4', '#00bbf9', '#fee440', '#ff8c00', '#ff007f'
+];
+
 const LAVA_COLORS = [
   { core: '#ff007f', edge: '#ff8c00' },
   { core: '#fee440', edge: '#ff8c00' },
@@ -232,7 +236,7 @@ oscHeightSlider.addEventListener('input', (e) => {
 });
 
 function syncCanvasSize(canvas, fallbackW, fallbackH) {
-  const dpr = Math.min(window.devicePixelRatio || 1, 1.25);
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
   const rect = canvas.getBoundingClientRect();
   const targetW = Math.round((rect.width > 10 ? rect.width : fallbackW) * dpr);
   const targetH = Math.round((rect.height > 10 ? rect.height : fallbackH) * dpr);
@@ -553,7 +557,7 @@ function drawMainVisualizer(freqData, timeData, bufferLength) {
   const motionRate = Math.min(1, 0.02 + oscSpeed * 0.30);
   oscPhase += 0.05 * oscSpeed;
 
-  const halfBars = eqCanvas.clientWidth < 520 ? 24 : 40;
+  const halfBars = 40;
   const totalBars = halfBars * 2;
   const step = Math.max(1, Math.floor((bufferLength * 0.55) / halfBars));
 
@@ -563,11 +567,11 @@ function drawMainVisualizer(freqData, timeData, bufferLength) {
     prevActiveSegs = new Uint16Array(halfBars);
   }
 
-  const segHeight = 3;
+  const segHeight = vizMode === 'crumble' ? 4 : 3;
   const segGap = 1;
 
   if (vizMode === 'banded' || vizMode === 'crumble' || vizMode === 'mirrored') {
-    const gap = eqCanvas.clientWidth < 520 ? 2 : 3;
+    const gap = eqCanvas.clientWidth < 520 ? 1.5 : 3;
     const stride = (w - gap) / totalBars;
     const barWidth = Math.max(2.5, stride - gap);
     const centerX = w / 2;
@@ -613,20 +617,20 @@ function drawMainVisualizer(freqData, timeData, bufferLength) {
             const segIdx = activeSegs + k;
             const blockY = h - (segIdx + 1) * (segHeight + segGap);
             const blockColor = getRetro90sBandColor(segIdx / totalSegs);
-            const initVy = 0.20 + k * 0.08;
+            const initVy = 0.35 + k * 0.14;
 
             fallingBlocks.push(
               { x: xRight, y: blockY, w: barWidth, vy: initVy, color: blockColor, alpha: 1.0 },
               { x: xLeft, y: blockY, w: barWidth, vy: initVy, color: blockColor, alpha: 1.0 }
             );
           }
-          if (fallingBlocks.length > 500) {
-            fallingBlocks.splice(0, fallingBlocks.length - 500);
+          if (fallingBlocks.length > 1200) {
+            fallingBlocks.splice(0, fallingBlocks.length - 1200);
           }
         }
         prevActiveSegs[i] = activeSegs;
 
-        eqCtx.globalAlpha = isCrumble ? 0.26 : 1.0;
+        eqCtx.globalAlpha = isCrumble ? 0.32 : 1.0;
         for (let s = 0; s < activeSegs; s++) {
           eqCtx.fillStyle = getRetro90sBandColor(s / totalSegs);
           const yPos = h - (s + 1) * (segHeight + segGap);
@@ -659,8 +663,8 @@ function drawMainVisualizer(freqData, timeData, bufferLength) {
       for (let b = fallingBlocks.length - 1; b >= 0; b--) {
         const blk = fallingBlocks[b];
         blk.y += blk.vy;
-        blk.vy += 0.06;
-        blk.alpha -= 0.013;
+        blk.vy += 0.11;
+        blk.alpha -= 0.011;
 
         if (blk.y >= h || blk.alpha <= 0.05) {
           fallingBlocks.splice(b, 1);
@@ -711,8 +715,8 @@ function drawMainVisualizer(freqData, timeData, bufferLength) {
   } else if (vizMode === 'radial') {
     const centerY = h * 0.56;
     const maxAmp = h * 0.34 * oscHeight;
-    const strands = 8;
-    const halfPoints = 32;
+    const strands = 16;
+    const halfPoints = 64;
     const totalPoints = halfPoints * 2 - 1;
 
     if (!smoothedEnv || smoothedEnv.length !== halfPoints) {
@@ -739,20 +743,20 @@ function drawMainVisualizer(freqData, timeData, bufferLength) {
 
     for (let s = strands - 1; s >= 0; s--) {
       const depthRatio = s / (strands - 1);
-      const phaseOffset = s * 0.55 + oscPhase;
-      const scale = 1 - depthRatio * 0.38;
-      const xShift = (depthRatio - 0.5) * 18;
+      const phaseOffset = s * 0.42 + oscPhase;
+      const scale = 1 - depthRatio * 0.44;
+      const xShift = (depthRatio - 0.5) * 32;
       const alpha = 0.88 - depthRatio * 0.62;
 
       eqCtx.globalAlpha = alpha;
-      eqCtx.strokeStyle = s % 2 === 0 ? '#00f5d4' : '#ff007f';
-      eqCtx.lineWidth = s === 0 ? 1.8 : 1.05;
+      eqCtx.strokeStyle = WIRE_PALETTE[s % WIRE_PALETTE.length];
+      eqCtx.lineWidth = s === 0 ? 2.2 : (s < 4 ? 1.5 : 1.0);
 
       eqCtx.beginPath();
       for (let idx = 0; idx < totalPoints; idx++) {
         const distFromCenter = Math.abs(idx - (halfPoints - 1));
         const px = (idx / (totalPoints - 1)) * w + xShift;
-        const harmonic = 0.72 + 0.28 * Math.sin(distFromCenter * 0.42 + phaseOffset);
+        const harmonic = 0.70 + 0.30 * Math.sin(distFromCenter * 0.24 + phaseOffset);
         const py = centerY - smoothedEnv[distFromCenter] * maxAmp * scale * harmonic;
         if (idx === 0) eqCtx.moveTo(px, py);
         else eqCtx.lineTo(px, py);
@@ -764,7 +768,7 @@ function drawMainVisualizer(freqData, timeData, bufferLength) {
       for (let idx = 0; idx < totalPoints; idx++) {
         const distFromCenter = Math.abs(idx - (halfPoints - 1));
         const px = (idx / (totalPoints - 1)) * w + xShift;
-        const harmonic = 0.72 + 0.28 * Math.sin(distFromCenter * 0.42 + phaseOffset);
+        const harmonic = 0.70 + 0.30 * Math.sin(distFromCenter * 0.24 + phaseOffset);
         const py = centerY + smoothedEnv[distFromCenter] * (maxAmp * 0.58) * scale * harmonic;
         if (idx === 0) eqCtx.moveTo(px, py);
         else eqCtx.lineTo(px, py);
