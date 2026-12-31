@@ -34,6 +34,7 @@ const eqCtx = eqCanvas.getContext('2d', { alpha: false });
 let audioCtx = null;
 let sourceNode = null;
 let analyser = null;
+let keyAnalyser = null;
 let gainNode = null;
 let currentStream = null;
 let activeInputMode = null;
@@ -45,13 +46,15 @@ let isVizFullscreen = false;
 
 let sharedFreqData = null;
 let sharedTimeData = null;
+let keyFreqData = null;
+let keyFrameCounter = 0;
 let cachedMirroredGrads = null;
 let cachedMirroredH = 0;
 
-let noiseGatePct = 0.14;
-let inputGain = 1.8;
-let oscSpeed = 1.0;
-let oscHeight = 1.0;
+let noiseGatePct = 0.04;
+let inputGain = 3.0;
+let oscSpeed = 0.25;
+let oscHeight = 2.5;
 let oscPhase = 0;
 
 let beatGlow = 0;
@@ -93,6 +96,12 @@ let chromaFrames = 0;
 let lockedKey = '';
 let candidateKey = '';
 let candidateStreak = 0;
+const KEY_NOTE_FREQS = new Float32Array(60);
+for (let i = 0; i < 60; i++) {
+  KEY_NOTE_FREQS[i] = 440 * Math.pow(2, (36 + i - 69) / 12);
+}
+const keyNoteDb = new Float32Array(60);
+const keyOctSlice = new Float32Array(12);
 
 let peakHeights = null;
 let peakHoldTimers = null;
@@ -254,6 +263,7 @@ function resetStats() {
   beatGlow = 0;
   chromaAccumulator.fill(0);
   chromaFrames = 0;
+  keyFrameCounter = 0;
   lockedKey = '';
   candidateKey = '';
   candidateStreak = 0;
@@ -294,32 +304,52 @@ doubleBtn.addEventListener('click', () => {
   }
 });
 
-function updateKeyFromSpectrum(freqData, sampleRate, fftSize) {
+function updateKeyFromSpectrum(floatDb, sampleRate, fftSize) {
   chromaTemp.fill(0);
   const binHz = sampleRate / fftSize;
-  const minBin = Math.max(1, Math.floor(65 / binHz));
-  const maxBin = Math.min(freqData.length - 1, Math.ceil(520 / binHz));
+  const maxIdx = floatDb.length - 1;
+  const minDb = -86 + noiseGatePct * 80;
 
-  let totalEnergy = 0;
-  for (let i = minBin; i <= maxBin; i++) {
-    const val = freqData[i] / 255;
-    if (val <= noiseGatePct + 0.04) continue;
-    const mag = val * val;
-    const freq = i * binHz;
-    const midi = 69 + 12 * Math.log2(freq / 440);
-    const pitchClass = ((Math.round(midi) % 12) + 12) % 12;
-    chromaTemp[pitchClass] += mag;
-    totalEnergy += mag;
+  let globalMaxDb = -160;
+  for (let idx = 0; idx < 60; idx++) {
+    const freq = KEY_NOTE_FREQS[idx];
+    const lo = Math.max(1, Math.round((freq * 0.977) / binHz));
+    const hi = Math.min(maxIdx, Math.max(lo, Math.round((freq * 1.023) / binHz)));
+    let peak = -160;
+    for (let b = lo; b <= hi; b++) {
+      if (floatDb[b] > peak) peak = floatDb[b];
+    }
+    keyNoteDb[idx] = peak;
+    if (peak > globalMaxDb) globalMaxDb = peak;
   }
 
-  if (totalEnergy < 0.08) return;
+  if (globalMaxDb < minDb) return;
+
+  let totalEnergy = 0;
+  for (let oct = 0; oct < 5; oct++) {
+    const base = oct * 12;
+    for (let p = 0; p < 12; p++) keyOctSlice[p] = keyNoteDb[base + p];
+    keyOctSlice.sort();
+    const octFloor = keyOctSlice[4];
+    const octWeight = oct === 0 ? 0.85 : (oct <= 3 ? 1.0 : 0.70);
+    for (let p = 0; p < 12; p++) {
+      const db = keyNoteDb[base + p];
+      if (db < minDb) continue;
+      if ((db - octFloor) <= 3.5) continue;
+      const weight = Math.pow(10, (db - globalMaxDb) / 20) * octWeight;
+      chromaTemp[p] += weight;
+      totalEnergy += weight;
+    }
+  }
+
+  if (totalEnergy < 0.05) return;
 
   for (let i = 0; i < 12; i++) {
-    chromaAccumulator[i] = chromaAccumulator[i] * 0.988 + (chromaTemp[i] / totalEnergy) * 0.012;
+    chromaAccumulator[i] = chromaAccumulator[i] * 0.93 + (chromaTemp[i] / totalEnergy) * 0.07;
   }
   chromaFrames++;
 
-  if (chromaFrames % 30 === 0 && chromaFrames >= 60) {
+  if (chromaFrames % 5 === 0 && chromaFrames >= 10) {
     const scored = getAllKeyScores(chromaAccumulator);
     const top = scored[0];
 
@@ -332,7 +362,7 @@ function updateKeyFromSpectrum(freqData, sampleRate, fftSize) {
     } else {
       const currentEntry = scored.find(s => s.key === lockedKey);
       const currentScore = currentEntry ? currentEntry.score : 0;
-      if (top.score > currentScore + 0.065) {
+      if (top.score > currentScore + 0.05) {
         if (candidateKey === top.key) {
           candidateStreak++;
           if (candidateStreak >= 3) {
@@ -363,7 +393,7 @@ function getHarmonicMates(camelotCode) {
   const reverseLookup = Object.entries(CAMELOT_MAP);
   const labels = codes.map(code => {
     const match = reverseLookup.find(([, c]) => c === code);
-    return match ? (match[0].toUpperCase() + ' (' + code + ')') : code;
+    return match ? match[0].toUpperCase() : code;
   });
   return labels.join(' · ');
 }
@@ -938,7 +968,11 @@ function renderLoop() {
 
   detectBeat(sharedFreqData);
   updateBeatLedDecay();
-  updateKeyFromSpectrum(sharedFreqData, audioCtx.sampleRate, analyser.fftSize);
+  keyFrameCounter++;
+  if (keyAnalyser && keyFrameCounter % 6 === 0) {
+    keyAnalyser.getFloatFrequencyData(keyFreqData);
+    updateKeyFromSpectrum(keyFreqData, audioCtx.sampleRate, keyAnalyser.fftSize);
+  }
   drawMainVisualizer(sharedFreqData, sharedTimeData, sharedFreqData.length);
 }
 
@@ -1018,9 +1052,16 @@ async function toggleStream(mode) {
       sharedFreqData = new Uint8Array(analyser.frequencyBinCount);
       sharedTimeData = new Uint8Array(analyser.fftSize);
     }
+    if (!keyAnalyser) {
+      keyAnalyser = audioCtx.createAnalyser();
+      try { keyAnalyser.fftSize = 16384; } catch (_) { keyAnalyser.fftSize = 8192; }
+      keyAnalyser.smoothingTimeConstant = 0.72;
+      keyFreqData = new Float32Array(keyAnalyser.frequencyBinCount);
+    }
 
     sourceNode.connect(gainNode);
     gainNode.connect(analyser);
+    gainNode.connect(keyAnalyser);
 
     stream.getAudioTracks()[0].addEventListener('ended', () => {
       if (isRunning) stopStream();
