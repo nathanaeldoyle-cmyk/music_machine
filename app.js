@@ -18,6 +18,7 @@ const tempDisplay = document.getElementById('tempDisplay');
 const bpmConfidence = document.getElementById('bpmConfidence');
 const keyDisplay = document.getElementById('keyDisplay');
 const camelotDisplay = document.getElementById('camelotDisplay');
+const harmonicMateDisplay = document.getElementById('harmonicMateDisplay');
 const keyConfidence = document.getElementById('keyConfidence');
 const beatLed = document.getElementById('beatLed');
 const statusBar = document.getElementById('statusBar');
@@ -28,15 +29,23 @@ const fsBpmVal = document.getElementById('fsBpmVal');
 const fsExitBtn = document.getElementById('fsExitBtn');
 
 const eqCanvas = document.getElementById('eqCanvas');
-const eqCtx = eqCanvas.getContext('2d');
+const eqCtx = eqCanvas.getContext('2d', { alpha: false });
 
 let audioCtx = null;
+let sourceNode = null;
 let analyser = null;
 let gainNode = null;
 let currentStream = null;
+let wakeLockSentinel = null;
+let rafId = null;
 let isRunning = false;
 let vizMode = 'banded';
 let isVizFullscreen = false;
+
+let sharedFreqData = null;
+let sharedTimeData = null;
+let cachedMirroredGrads = null;
+let cachedMirroredH = 0;
 
 let noiseGatePct = 0.14;
 let inputGain = 1.8;
@@ -77,29 +86,31 @@ const LAVA_COLORS = [
   { core: '#ff8c00', edge: '#ff007f' }
 ];
 
-let chromaAccumulator = new Array(12).fill(0);
+let chromaAccumulator = new Float32Array(12);
+let chromaTemp = new Float32Array(12);
 let chromaFrames = 0;
 let lockedKey = '';
 let candidateKey = '';
 let candidateStreak = 0;
 
-let peakHeights = [];
-let peakHoldTimers = [];
-let prevActiveSegs = [];
+let peakHeights = null;
+let peakHoldTimers = null;
+let prevActiveSegs = null;
 let fallingBlocks = [];
 let smoothedWave = null;
 let smoothedEnv = null;
 let smoothedTunnel = null;
+let colEnergyBuffer = null;
 let gridScroll = 0;
 let lavaBlobs = [];
 
 function initLavaBlobs() {
   lavaBlobs = [];
-  for (let i = 0; i < 14; i++) {
+  for (let i = 0; i < 12; i++) {
     const pal = LAVA_COLORS[i % LAVA_COLORS.length];
     lavaBlobs.push({
       xNorm: 0.12 + ((i * 0.19) % 0.76),
-      yNorm: (i / 14),
+      yNorm: (i / 12),
       baseR: 18 + (i % 5) * 9,
       vy: (i % 2 === 0 ? 1 : -1) * (0.0016 + (i % 4) * 0.0005),
       wobbleSeed: i * 1.37,
@@ -118,7 +129,6 @@ function enterVizFullscreen() {
   document.body.style.overflow = 'hidden';
   if (navigator.vibrate) navigator.vibrate(15);
 
-  // Push history entry so Android back-swipe returns cleanly to main screen
   try {
     history.pushState({ vizFullscreen: true }, '');
   } catch (_) {}
@@ -173,10 +183,10 @@ document.querySelectorAll('.mode-btn').forEach(btn => {
     document.querySelectorAll('.mode-btn').forEach(b => b.classList.remove('active'));
     btn.classList.add('active');
     vizMode = btn.dataset.mode;
-    peakHeights = [];
-    peakHoldTimers = [];
-    prevActiveSegs = [];
-    fallingBlocks = [];
+    peakHeights = null;
+    peakHoldTimers = null;
+    prevActiveSegs = null;
+    fallingBlocks.length = 0;
     smoothedWave = null;
     smoothedEnv = null;
     smoothedTunnel = null;
@@ -206,13 +216,14 @@ oscHeightSlider.addEventListener('input', (e) => {
 });
 
 function syncCanvasSize(canvas, fallbackW, fallbackH) {
-  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  const dpr = Math.min(window.devicePixelRatio || 1, 1.25);
   const rect = canvas.getBoundingClientRect();
   const targetW = Math.round((rect.width > 10 ? rect.width : fallbackW) * dpr);
   const targetH = Math.round((rect.height > 10 ? rect.height : fallbackH) * dpr);
   if (canvas.width !== targetW || canvas.height !== targetH) {
     canvas.width = targetW;
     canvas.height = targetH;
+    cachedMirroredGrads = null;
   }
 }
 
@@ -228,21 +239,21 @@ window.addEventListener('resize', resizeCanvases);
 function resetStats() {
   if (navigator.vibrate) navigator.vibrate(20);
   prevSpectrum = null;
-  fluxHistory = [];
-  beatTimes = [];
+  fluxHistory.length = 0;
+  beatTimes.length = 0;
   lastBeatTime = 0;
   rawBpm = 0;
   bpmMultiplier = 1;
   beatGlow = 0;
-  chromaAccumulator = new Array(12).fill(0);
+  chromaAccumulator.fill(0);
   chromaFrames = 0;
   lockedKey = '';
   candidateKey = '';
   candidateStreak = 0;
-  peakHeights = [];
-  peakHoldTimers = [];
-  prevActiveSegs = [];
-  fallingBlocks = [];
+  peakHeights = null;
+  peakHoldTimers = null;
+  prevActiveSegs = null;
+  fallingBlocks.length = 0;
   smoothedWave = null;
   smoothedEnv = null;
   smoothedTunnel = null;
@@ -254,6 +265,7 @@ function resetStats() {
   keyDisplay.textContent = '--';
   fsKeyVal.textContent = '--';
   camelotDisplay.textContent = 'CAMELOT --';
+  harmonicMateDisplay.textContent = 'HARMONIC MATES: --';
   keyConfidence.textContent = '--';
 }
 
@@ -276,7 +288,7 @@ doubleBtn.addEventListener('click', () => {
 });
 
 function updateKeyFromSpectrum(freqData, sampleRate, fftSize) {
-  const chroma = new Array(12).fill(0);
+  chromaTemp.fill(0);
   const binHz = sampleRate / fftSize;
   const minBin = Math.max(1, Math.floor(65 / binHz));
   const maxBin = Math.min(freqData.length - 1, Math.ceil(520 / binHz));
@@ -289,14 +301,14 @@ function updateKeyFromSpectrum(freqData, sampleRate, fftSize) {
     const freq = i * binHz;
     const midi = 69 + 12 * Math.log2(freq / 440);
     const pitchClass = ((Math.round(midi) % 12) + 12) % 12;
-    chroma[pitchClass] += mag;
+    chromaTemp[pitchClass] += mag;
     totalEnergy += mag;
   }
 
   if (totalEnergy < 0.08) return;
 
   for (let i = 0; i < 12; i++) {
-    chromaAccumulator[i] = chromaAccumulator[i] * 0.988 + (chroma[i] / totalEnergy) * 0.012;
+    chromaAccumulator[i] = chromaAccumulator[i] * 0.988 + (chromaTemp[i] / totalEnergy) * 0.012;
   }
   chromaFrames++;
 
@@ -332,12 +344,30 @@ function updateKeyFromSpectrum(freqData, sampleRate, fftSize) {
   }
 }
 
+function getHarmonicMates(camelotCode) {
+  if (!camelotCode || camelotCode === '--') return '--';
+  const num = parseInt(camelotCode.slice(0, -1), 10);
+  const letter = camelotCode.slice(-1);
+  const oppLetter = letter === 'A' ? 'B' : 'A';
+  const prevNum = num === 1 ? 12 : num - 1;
+  const nextNum = num === 12 ? 1 : num + 1;
+
+  const codes = [`${num}${oppLetter}`, `${prevNum}${letter}`, `${nextNum}${letter}`];
+  const reverseLookup = Object.entries(CAMELOT_MAP);
+  const labels = codes.map(code => {
+    const match = reverseLookup.find(([, c]) => c === code);
+    return match ? `${match[0].toUpperCase()} (${code})` : code;
+  });
+  return labels.join(' · ');
+}
+
 function applyLockedKey(keyStr, score) {
   lockedKey = keyStr;
   const upperKey = keyStr.toUpperCase();
   const cam = CAMELOT_MAP[keyStr] || '--';
   keyDisplay.textContent = upperKey;
   camelotDisplay.textContent = `CAMELOT ${cam}`;
+  harmonicMateDisplay.textContent = `MATES: ${getHarmonicMates(cam)}`;
   fsKeyVal.textContent = `${upperKey} (${cam})`;
   const conf = Math.min(99, Math.max(25, Math.round(score * 100)));
   keyConfidence.textContent = `LOCKED ${conf}%`;
@@ -345,8 +375,10 @@ function applyLockedKey(keyStr, score) {
 
 function correlate(arr1, arr2) {
   const n = arr1.length;
-  const mean1 = arr1.reduce((a, b) => a + b, 0) / n;
-  const mean2 = arr2.reduce((a, b) => a + b, 0) / n;
+  let sum1 = 0, sum2 = 0;
+  for (let i = 0; i < n; i++) { sum1 += arr1[i]; sum2 += arr2[i]; }
+  const mean1 = sum1 / n;
+  const mean2 = sum2 / n;
   let num = 0, den1 = 0, den2 = 0;
   for (let i = 0; i < n; i++) {
     const d1 = arr1[i] - mean1;
@@ -360,8 +392,9 @@ function correlate(arr1, arr2) {
 
 function getAllKeyScores(chroma) {
   const results = [];
+  const rotated = new Float32Array(12);
   for (let shift = 0; shift < 12; shift++) {
-    const rotated = chroma.map((_, i) => chroma[(i + shift) % 12]);
+    for (let i = 0; i < 12; i++) rotated[i] = chroma[(i + shift) % 12];
     results.push({ key: `${NOTES[shift]} Major`, score: correlate(rotated, MAJOR_PROFILE) });
     results.push({ key: `${NOTES[shift]} Minor`, score: correlate(rotated, MINOR_PROFILE) });
   }
@@ -388,9 +421,16 @@ function detectBeat(freqData) {
   fluxHistory.push(flux);
   if (fluxHistory.length > 48) fluxHistory.shift();
 
-  const meanFlux = fluxHistory.reduce((a, b) => a + b, 0) / fluxHistory.length;
-  const variance = fluxHistory.reduce((a, b) => a + Math.pow(b - meanFlux, 2), 0) / fluxHistory.length;
-  const threshold = meanFlux + Math.sqrt(variance) * 1.35;
+  let sumFlux = 0;
+  for (let i = 0; i < fluxHistory.length; i++) sumFlux += fluxHistory[i];
+  const meanFlux = sumFlux / fluxHistory.length;
+
+  let sumSq = 0;
+  for (let i = 0; i < fluxHistory.length; i++) {
+    const d = fluxHistory[i] - meanFlux;
+    sumSq += d * d;
+  }
+  const threshold = meanFlux + Math.sqrt(sumSq / fluxHistory.length) * 1.35;
 
   const now = performance.now();
   if (flux > threshold && flux > 0.12 && (now - lastBeatTime) > 260) {
@@ -444,11 +484,32 @@ function getRetro90sBandColor(ratio) {
   return '#00f5d4';
 }
 
+function getMirroredGradients(h) {
+  if (cachedMirroredGrads && cachedMirroredH === h) return cachedMirroredGrads;
+  cachedMirroredH = h;
+
+  const gLow = eqCtx.createLinearGradient(0, 0, 0, h);
+  gLow.addColorStop(0.0, '#ff007f');
+  gLow.addColorStop(0.5, '#00f5d4');
+  gLow.addColorStop(1.0, '#ff007f');
+
+  const gMid = eqCtx.createLinearGradient(0, 0, 0, h);
+  gMid.addColorStop(0.0, '#ff8c00');
+  gMid.addColorStop(0.5, '#00bbf9');
+  gMid.addColorStop(1.0, '#ff8c00');
+
+  const gHigh = eqCtx.createLinearGradient(0, 0, 0, h);
+  gHigh.addColorStop(0.0, '#fee440');
+  gHigh.addColorStop(0.5, '#ff8c00');
+  gHigh.addColorStop(1.0, '#fee440');
+
+  cachedMirroredGrads = [gLow, gMid, gHigh];
+  return cachedMirroredGrads;
+}
+
 function drawMainVisualizer(freqData, timeData, bufferLength) {
-  syncCanvasSize(eqCanvas, isVizFullscreen ? window.innerWidth : 800, isVizFullscreen ? window.innerHeight : 280);
   const w = eqCanvas.width;
   const h = eqCanvas.height;
-  eqCtx.clearRect(0, 0, w, h);
   eqCtx.fillStyle = '#030407';
   eqCtx.fillRect(0, 0, w, h);
 
@@ -459,10 +520,10 @@ function drawMainVisualizer(freqData, timeData, bufferLength) {
   const totalBars = halfBars * 2;
   const step = Math.max(1, Math.floor((bufferLength * 0.55) / halfBars));
 
-  if (peakHeights.length !== halfBars) {
-    peakHeights = new Array(halfBars).fill(0);
-    peakHoldTimers = new Array(halfBars).fill(0);
-    prevActiveSegs = new Array(halfBars).fill(0);
+  if (!peakHeights || peakHeights.length !== halfBars) {
+    peakHeights = new Float32Array(halfBars);
+    peakHoldTimers = new Uint8Array(halfBars);
+    prevActiveSegs = new Uint16Array(halfBars);
   }
 
   const segHeight = 3;
@@ -476,6 +537,8 @@ function drawMainVisualizer(freqData, timeData, bufferLength) {
 
     eqCtx.fillStyle = 'rgba(148, 163, 184, 0.14)';
     eqCtx.fillRect(centerX - 0.5, 6, 1, h - 12);
+
+    const mirrorGrads = vizMode === 'mirrored' ? getMirroredGradients(h) : null;
 
     for (let i = 0; i < halfBars; i++) {
       let sum = 0;
@@ -520,13 +583,12 @@ function drawMainVisualizer(freqData, timeData, bufferLength) {
               { x: xLeft, y: blockY, w: barWidth, vy: initVy, color: blockColor, alpha: 1.0 }
             );
           }
-          if (fallingBlocks.length > 1400) {
-            fallingBlocks.splice(0, fallingBlocks.length - 1400);
+          if (fallingBlocks.length > 500) {
+            fallingBlocks.splice(0, fallingBlocks.length - 500);
           }
         }
         prevActiveSegs[i] = activeSegs;
 
-        eqCtx.save();
         eqCtx.globalAlpha = isCrumble ? 0.26 : 1.0;
         for (let s = 0; s < activeSegs; s++) {
           eqCtx.fillStyle = getRetro90sBandColor(s / totalSegs);
@@ -534,7 +596,7 @@ function drawMainVisualizer(freqData, timeData, bufferLength) {
           eqCtx.fillRect(xRight, yPos, barWidth, segHeight);
           eqCtx.fillRect(xLeft, yPos, barWidth, segHeight);
         }
-        eqCtx.restore();
+        eqCtx.globalAlpha = 1.0;
 
         if (peakHeights[i] > 3) {
           eqCtx.fillStyle = '#94a3b8';
@@ -550,22 +612,7 @@ function drawMainVisualizer(freqData, timeData, bufferLength) {
         const offsetInBar = (barWidth - thinW) / 2;
         const freqRatio = i / (halfBars - 1);
 
-        const grad = eqCtx.createLinearGradient(0, centerY - lineH, 0, centerY + lineH);
-        if (freqRatio < 0.35) {
-          grad.addColorStop(0.0, '#ff007f');
-          grad.addColorStop(0.5, '#00f5d4');
-          grad.addColorStop(1.0, '#ff007f');
-        } else if (freqRatio < 0.72) {
-          grad.addColorStop(0.0, '#ff8c00');
-          grad.addColorStop(0.5, '#00bbf9');
-          grad.addColorStop(1.0, '#ff8c00');
-        } else {
-          grad.addColorStop(0.0, '#fee440');
-          grad.addColorStop(0.5, '#ff8c00');
-          grad.addColorStop(1.0, '#fee440');
-        }
-
-        eqCtx.fillStyle = grad;
+        eqCtx.fillStyle = freqRatio < 0.35 ? mirrorGrads[0] : (freqRatio < 0.72 ? mirrorGrads[1] : mirrorGrads[2]);
         eqCtx.fillRect(xRight + offsetInBar, centerY - lineH, thinW, lineH * 2);
         eqCtx.fillRect(xLeft + offsetInBar, centerY - lineH, thinW, lineH * 2);
       }
@@ -576,23 +623,22 @@ function drawMainVisualizer(freqData, timeData, bufferLength) {
         const blk = fallingBlocks[b];
         blk.y += blk.vy;
         blk.vy += 0.06;
-        blk.alpha -= 0.011;
+        blk.alpha -= 0.013;
 
         if (blk.y >= h || blk.alpha <= 0.05) {
           fallingBlocks.splice(b, 1);
           continue;
         }
 
-        eqCtx.save();
         eqCtx.globalAlpha = Math.min(1, Math.pow(blk.alpha, 0.55));
         eqCtx.fillStyle = blk.color;
         const shrink = (1 - blk.alpha) * (blk.w * 0.22);
         eqCtx.fillRect(blk.x + shrink * 0.5, blk.y, Math.max(2, blk.w - shrink), segHeight);
-        eqCtx.restore();
       }
+      eqCtx.globalAlpha = 1.0;
     }
   } else if (vizMode === 'waveform') {
-    const wavePoints = 320;
+    const wavePoints = 260;
     if (!smoothedWave || smoothedWave.length !== wavePoints) {
       smoothedWave = new Float32Array(wavePoints);
     }
@@ -628,19 +674,15 @@ function drawMainVisualizer(freqData, timeData, bufferLength) {
   } else if (vizMode === 'radial') {
     const centerY = h * 0.56;
     const maxAmp = h * 0.34 * oscHeight;
-    const strands = 9;
-    const halfPoints = 36;
+    const strands = 8;
+    const halfPoints = 32;
     const totalPoints = halfPoints * 2 - 1;
 
     if (!smoothedEnv || smoothedEnv.length !== halfPoints) {
       smoothedEnv = new Float32Array(halfPoints);
     }
 
-    const baseGrad = eqCtx.createLinearGradient(0, 0, w, 0);
-    baseGrad.addColorStop(0.0, 'rgba(0, 187, 249, 0.25)');
-    baseGrad.addColorStop(0.5, 'rgba(255, 0, 127, 0.55)');
-    baseGrad.addColorStop(1.0, 'rgba(0, 245, 212, 0.25)');
-    eqCtx.strokeStyle = baseGrad;
+    eqCtx.strokeStyle = 'rgba(255, 0, 127, 0.35)';
     eqCtx.lineWidth = 1.2;
     eqCtx.beginPath();
     eqCtx.moveTo(0, centerY);
@@ -665,14 +707,8 @@ function drawMainVisualizer(freqData, timeData, bufferLength) {
       const xShift = (depthRatio - 0.5) * 18;
       const alpha = 0.88 - depthRatio * 0.62;
 
-      const waveGrad = eqCtx.createLinearGradient(0, 0, w, 0);
-      waveGrad.addColorStop(0.0, `rgba(255, 0, 127, ${alpha})`);
-      waveGrad.addColorStop(0.30, `rgba(255, 140, 0, ${alpha})`);
-      waveGrad.addColorStop(0.50, `rgba(0, 245, 212, ${alpha})`);
-      waveGrad.addColorStop(0.70, `rgba(255, 140, 0, ${alpha})`);
-      waveGrad.addColorStop(1.0, `rgba(255, 0, 127, ${alpha})`);
-
-      eqCtx.strokeStyle = waveGrad;
+      eqCtx.globalAlpha = alpha;
+      eqCtx.strokeStyle = s % 2 === 0 ? '#00f5d4' : '#ff007f';
       eqCtx.lineWidth = s === 0 ? 1.8 : 1.05;
 
       eqCtx.beginPath();
@@ -686,8 +722,7 @@ function drawMainVisualizer(freqData, timeData, bufferLength) {
       }
       eqCtx.stroke();
 
-      eqCtx.save();
-      eqCtx.globalAlpha = 0.42;
+      eqCtx.globalAlpha = alpha * 0.42;
       eqCtx.beginPath();
       for (let idx = 0; idx < totalPoints; idx++) {
         const distFromCenter = Math.abs(idx - (halfPoints - 1));
@@ -698,19 +733,13 @@ function drawMainVisualizer(freqData, timeData, bufferLength) {
         else eqCtx.lineTo(px, py);
       }
       eqCtx.stroke();
-      eqCtx.restore();
     }
+    eqCtx.globalAlpha = 1.0;
   } else if (vizMode === 'tunnel') {
-    const ringCount = eqCanvas.clientWidth < 520 ? 44 : 68;
+    const ringCount = eqCanvas.clientWidth < 520 ? 38 : 56;
     if (!smoothedTunnel || smoothedTunnel.length !== ringCount) {
       smoothedTunnel = new Float32Array(ringCount);
     }
-
-    const bgGlow = eqCtx.createRadialGradient(w * 0.5, h * 0.5, 10, w * 0.5, h * 0.5, w * 0.55);
-    bgGlow.addColorStop(0, 'rgba(255, 0, 127, 0.16)');
-    bgGlow.addColorStop(1, 'rgba(3, 4, 7, 0)');
-    eqCtx.fillStyle = bgGlow;
-    eqCtx.fillRect(0, 0, w, h);
 
     const sampleStride = Math.max(1, Math.floor(timeData.length / ringCount));
     const scrollOffset = Math.floor((oscPhase * 14) % ringCount);
@@ -722,9 +751,7 @@ function drawMainVisualizer(freqData, timeData, bufferLength) {
       smoothedTunnel[i] += (rawV - smoothedTunnel[i]) * motionRate;
     }
 
-    eqCtx.save();
     eqCtx.globalCompositeOperation = 'lighter';
-
     const centerY = h / 2;
     const baseRadiusY = h * 0.22;
 
@@ -739,30 +766,25 @@ function drawMainVisualizer(freqData, timeData, bufferLength) {
       const perspectiveFactor = Math.pow(Math.abs(posNorm), 1.15);
       const radiusX = Math.max(1.5, radiusY * 0.68 * perspectiveFactor);
 
-      const colorWave = Math.sin(i * 0.48 - oscPhase * 1.4);
-      const isCyan = colorWave > 0;
-      const strokeColor = isCyan ? 'rgba(0, 245, 212, 0.72)' : 'rgba(255, 0, 127, 0.72)';
-      const glowColor = isCyan ? '#00bbf9' : '#ff007f';
-
-      eqCtx.strokeStyle = strokeColor;
-      eqCtx.shadowColor = glowColor;
-      eqCtx.shadowBlur = 10 + energy * 14;
+      const isCyan = Math.sin(i * 0.48 - oscPhase * 1.4) > 0;
+      eqCtx.strokeStyle = isCyan ? 'rgba(0, 245, 212, 0.72)' : 'rgba(255, 0, 127, 0.72)';
       eqCtx.lineWidth = Math.abs(posNorm) < 0.08 ? 2.4 : 1.6;
 
       eqCtx.beginPath();
       eqCtx.ellipse(x, centerY, radiusX, Math.max(4, radiusY), 0, 0, Math.PI * 2);
       eqCtx.stroke();
     }
-
-    eqCtx.restore();
+    eqCtx.globalCompositeOperation = 'source-over';
   } else if (vizMode === 'grid3d') {
-    const cols = eqCanvas.clientWidth < 520 ? 18 : 28;
-    const rows = 28;
+    const cols = eqCanvas.clientWidth < 520 ? 16 : 24;
+    const rows = 24;
     gridScroll += 0.24 * oscSpeed;
     const rowShift = Math.floor(gridScroll);
     const subScroll = gridScroll - rowShift;
 
-    const colEnergy = new Float32Array(cols);
+    if (!colEnergyBuffer || colEnergyBuffer.length !== cols) {
+      colEnergyBuffer = new Float32Array(cols);
+    }
     const halfCols = cols / 2;
     const binStep = Math.max(1, Math.floor((bufferLength * 0.45) / halfCols));
     for (let c = 0; c < cols; c++) {
@@ -771,100 +793,77 @@ function drawMainVisualizer(freqData, timeData, bufferLength) {
       for (let j = 0; j < binStep; j++) sum += freqData[distFromCenter * binStep + j] || 0;
       let norm = (sum / binStep) / 255;
       norm = norm <= noiseGatePct ? 0 : (norm - noiseGatePct) / (1 - noiseGatePct);
-      colEnergy[c] = Math.min(1, norm * (0.65 + 0.35 * oscHeight));
+      colEnergyBuffer[c] = Math.min(1, norm * (0.65 + 0.35 * oscHeight));
     }
 
     const horizonY = h * 0.14;
     const floorSpan = h - horizonY;
     const centerX = w / 2;
 
-    function projectStarWarsRow(t) {
-      const perspScale = 1 - t * 0.86;
-      const y = horizonY + floorSpan * perspScale;
-      const spread = 1.25 * perspScale;
-      const fade = Math.pow(1 - t, 1.35);
-      return { y, spread, fade };
-    }
-
     for (let r = 0; r < rows; r++) {
       const t0 = Math.max(0, (r + subScroll) / rows);
-      const t1 = Math.min(1, (r + 1 + subScroll) / rows);
-      if (t0 >= 1) continue;
-
-      const p0 = projectStarWarsRow(t0);
-      const p1 = projectStarWarsRow(t1);
-      const depthRow = r - rowShift;
-
-      for (let c = 0; c < cols; c++) {
-        const u0 = (c / cols) * 2 - 1;
-        const u1 = ((c + 1) / cols) * 2 - 1;
-
-        const x00 = centerX + u0 * (w * 0.5) * p0.spread;
-        const x10 = centerX + u1 * (w * 0.5) * p0.spread;
-        const x11 = centerX + u1 * (w * 0.5) * p1.spread;
-        const x01 = centerX + u0 * (w * 0.5) * p1.spread;
-
-        const hash = Math.abs(Math.sin(c * 12.9898 + depthRow * 78.233) * 43758.5453);
-        const rand = hash - Math.floor(hash);
-        const energy = colEnergy[c];
-
-        const isLit = rand < (0.28 + energy * 0.68);
-        const colorIdx = Math.floor(rand * GRID_PALETTE.length) % GRID_PALETTE.length;
-
-        eqCtx.beginPath();
-        eqCtx.moveTo(x00, p0.y);
-        eqCtx.lineTo(x10, p0.y);
-        eqCtx.lineTo(x11, p1.y);
-        eqCtx.lineTo(x01, p1.y);
-        eqCtx.closePath();
-
-        if (isLit) {
-          eqCtx.fillStyle = GRID_PALETTE[colorIdx];
-          eqCtx.globalAlpha = (0.22 + energy * 0.78) * p0.fade;
-          eqCtx.fill();
-        } else {
-          eqCtx.fillStyle = 'rgba(15, 23, 42, 0.45)';
-          eqCtx.globalAlpha = 0.55 * p0.fade;
-          eqCtx.fill();
-        }
-
-        eqCtx.globalAlpha = 0.85 * p0.fade;
-        eqCtx.strokeStyle = '#030407';
-        eqCtx.lineWidth = Math.max(0.6, p0.fade * 2.0);
-        eqCtx.stroke();
-      }
-    }
-    eqCtx.globalAlpha = 1.0;
-  } else if (vizMode === 'lava') {
-    let bassSum = 0;
-    for (let i = 1; i <= 14; i++) bassSum += freqData[i] || 0;
-    let bassNorm = (bassSum / 14) / 255;
-    bassNorm = bassNorm <= noiseGatePct ? 0 : (bassNorm - noiseGatePct) / (1 - noiseGatePct);
-
-    const baseHeat = eqCtx.createLinearGradient(0, h, 0, h * 0.45);
-    baseHeat.addColorStop(0, `rgba(255, 0, 127, ${0.18 + bassNorm * 0.25})`);
-    baseHeat.addColorStop(1, 'rgba(3, 4, 7, 0)');
-    eqCtx.fillStyle = baseHeat;
-    eqCtx.fillRect(0, 0, w, h);
-
-    eqCtx.save();
-    eqCtx.globalCompositeOperation = 'lighter';
-
-    for (let i = 0; i < lavaBlobs.length; i++) {
-      const b = lavaBlobs[i];
-      const binVal = (freqData[2 + b.bandIdx * 3] || 0) / 255;
-      const energy = binVal <= noiseGatePct ? 0 : (binVal - noiseGatePct) / (1 - noiseGatePct);
-
-      b.yNorm += b.vy * (0.4 + oscSpeed * 0.85);
-      if (b.yNorm > 0.94) {
-        b.yNorm = 0.94;
-        b.vy = -Math.abs(b.vy);
-      } else if (b.yNorm < 0.06) {
-        b.yNorm = 0.06;
-        b.vy = Math.abs(b.vy);
-      }
-
-      const swayX = Math.sin(oscPhase * 0.55 + b.wobbleSeed) * 0.06;
+      const t1 = Math.min(1, (r * 1 + subScroll) / rows);
+if (t0 >= 1) continue;
+const persp0 = 1 - t0 * 0.86;
+const persp1 = 1 - t1 * 0.86;
+const y0 = horizonY + floorSpan * persp0;
+const y1 = horizonY + floorSpan * persp1;
+const spread0 = 1.25 * persp0;
+const spread1 = 1.25 * persp1;
+const fade = Math.pow(1 - t0, 1.35);
+const depthRow = r - rowShift;
+for (let c = 0; c < cols; c++) {
+const u0 = (c / cols) * 2 - 1;
+const u1 = ((c + 1) / cols) * 2 - 1;
+const x00 = centerX + u0 * (w * 0.5) * spread0;
+const x10 = centerX + u1 * (w * 0.5) * spread0;
+const x11 = centerX + u1 * (w * 0.5) * spread1;
+const x01 = centerX + u0 * (w * 0.5) * spread1;
+const hash = Math.abs(Math.sin(c * 12.9898 + depthRow * 78.233) * 43758.5453);
+const rand = hash - Math.floor(hash);
+const energy = colEnergyBuffer[c];
+const isLit = rand < (0.28 + energy * 0.68);
+const colorIdx = Math.floor(rand * GRID_PALETTE.length) % GRID_PALETTE.length;
+eqCtx.beginPath();
+eqCtx.moveTo(x00, y0);
+eqCtx.lineTo(x10, y0);
+eqCtx.lineTo(x11, y1);
+eqCtx.lineTo(x01, y1);
+eqCtx.closePath();
+if (isLit) {
+eqCtx.fillStyle = GRID_PALETTE[colorIdx];
+eqCtx.globalAlpha = (0.22 + energy * 0.78) * fade;
+eqCtx.fill();
+} else {
+eqCtx.fillStyle = 'rgba(15, 23, 42, 0.45)';
+eqCtx.globalAlpha = 0.55 * fade;
+eqCtx.fill();
+}
+eqCtx.globalAlpha = 0.85 * fade;
+eqCtx.strokeStyle = '#030407';
+eqCtx.lineWidth = Math.max(0.6, fade * 2.0);
+eqCtx.stroke();
+}}
+eqCtx.globalAlpha = 1.0;
+} else if (vizMode === 'lava') {
+let bassSum = 0;
+for (let i = 1; i <= 14; i++) bassSum += freqData[i] || 0;
+let bassNorm = (bassSum / 14) / 255;
+bassNorm = bassNorm <= noiseGatePct ? 0 : (bassNorm - noiseGatePct) / (1 - noiseGatePct);
+eqCtx.globalCompositeOperation = 'lighter';
+for (let i = 0; i < lavaBlobs.length; i++) {
+const b = lavaBlobs[i];
+const binVal = (freqData[2 + b.bandIdx * 3] || 0) / 255;
+const energy = binVal <= noiseGatePct ? 0 : (binVal - noiseGatePct) / (1 - noiseGatePct);
+b.yNorm += b.vy * (0.4 + oscSpeed * 0.85);
+if (b.yNorm > 0.94) {
+b.yNorm = 0.94;
+b.vy = -Math.abs(b.vy);
+} else if (b.yNorm < 0.06) {
+b.yNorm = 0.06;
+b.vy = Math.abs(b.vy);
+}
+const swayX = Math.sin(oscPhase * 0.55 + b.wobbleSeed) * 0.06;
 const cx = (b.xNorm + swayX) * w;
 const cy = h - b.yNorm * h;
 const pulseR = (b.baseR + energy * 26 * oscHeight + bassNorm * 14) * (w / 700);
@@ -877,9 +876,8 @@ blobGrad.addColorStop(1.0, 'rgba(3, 4, 7, 0)');
 eqCtx.fillStyle = blobGrad;
 eqCtx.beginPath();
 eqCtx.ellipse(cx, cy, rx, ry, Math.sin(oscPhase * 0.3 + b.wobbleSeed) * 0.4, 0, Math.PI * 2);
-eqCtx.fill();
-}
-eqCtx.restore();
+eqCtx.fill();}
+eqCtx.globalCompositeOperation = 'source-over';
 } else if (vizMode === 'sphere') {
 const cx = w / 2;
 const cy = h / 2;
@@ -903,19 +901,32 @@ eqCtx.stroke();
 }
 function renderLoop() {
 if (!isRunning) return;
-requestAnimationFrame(renderLoop);
-const bufferLength = analyser.frequencyBinCount;
-const freqData = new Uint8Array(bufferLength);
-const timeData = new Uint8Array(analyser.fftSize);
-analyser.getByteFrequencyData(freqData);
-analyser.getByteTimeDomainData(timeData);
-detectBeat(freqData);
+rafId = requestAnimationFrame(renderLoop);
+if (document.hidden) return;
+analyser.getByteFrequencyData(sharedFreqData);
+analyser.getByteTimeDomainData(sharedTimeData);
+detectBeat(sharedFreqData);
 updateBeatLedDecay();
-updateKeyFromSpectrum(freqData, audioCtx.sampleRate, analyser.fftSize);
-drawMainVisualizer(freqData, timeData, bufferLength);
+updateKeyFromSpectrum(sharedFreqData, audioCtx.sampleRate, analyser.fftSize);
+drawMainVisualizer(sharedFreqData, sharedTimeData, sharedFreqData.length);
 }
 async function startStream(useSystemAudio) {
-if (currentStream) currentStream.getTracks().forEach(t => t.stop());
+if (rafId) {
+cancelAnimationFrame(rafId);
+rafId = null;
+}
+if (sourceNode) {
+try { sourceNode.disconnect(); } catch () {}
+sourceNode = null;
+}
+if (gainNode) {
+try { gainNode.disconnect(); } catch () {}
+gainNode = null;
+}
+if (currentStream) {
+currentStream.getTracks().forEach(t => t.stop());
+currentStream = null;
+}
 try {
 let stream;
 if (useSystemAudio) {
@@ -933,16 +944,23 @@ audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: fals
 currentStream = stream;
 if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
 if (audioCtx.state === 'suspended') await audioCtx.resume();
-const source = audioCtx.createMediaStreamSource(stream);
+sourceNode = audioCtx.createMediaStreamSource(stream);
 gainNode = audioCtx.createGain();
 gainNode.gain.value = inputGain;
+if (!analyser) {
 analyser = audioCtx.createAnalyser();
-analyser.fftSize = 4096;
+analyser.fftSize = 2048;
 analyser.smoothingTimeConstant = 0.52;
-source.connect(gainNode);
+sharedFreqData = new Uint8Array(analyser.frequencyBinCount);
+sharedTimeData = new Uint8Array(analyser.fftSize);
+}
+sourceNode.connect(gainNode);
 gainNode.connect(analyser);
-if ('wakeLock' in navigator) {
-try { await navigator.wakeLock.request('screen'); } catch (_) {}
+if ('wakeLock' in navigator && !wakeLockSentinel) {
+try {
+wakeLockSentinel = await navigator.wakeLock.request('screen');
+wakeLockSentinel.addEventListener('release', () => { wakeLockSentinel = null; });
+} catch (_) {}
 }
 resetStats();
 isRunning = true;
@@ -950,7 +968,7 @@ micBtn.textContent = useSystemAudio ? 'Start Mic' : 'Mic Active';
 micBtn.classList.toggle('listening', !useSystemAudio);
 statusBar.textContent = useSystemAudio ? 'Active: Capturing direct computer audio.' : 'Active: Listening via microphone.';
 renderLoop();} catch (err) {
-statusBar.textContent = `Audio error: ${err.message}`;
+statusBar.textContent = Audio error: ${err.message};
 }
 }
 micBtn.addEventListener('click', () => startStream(false));

@@ -1,7 +1,7 @@
 {
   "name": "Music Machine",
   "short_name": "MusicMachine",
-  "start_url": "./index.html",
+  "start_url": "./",
   "scope": "./",
   "display": "standalone",
   "background_color": "#05070a",

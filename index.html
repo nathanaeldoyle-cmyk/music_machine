@@ -8,7 +8,7 @@
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <title>Music Machine — 90s Digital Rack</title>
-  <link rel="manifest" href="manifest.json" />
+  <link id="manifestLink" rel="manifest" href="manifest.json" />
   <link rel="preconnect" href="https://googleapis.com" />
   <link rel="preconnect" href="https://gstatic.com" crossorigin />
   <link href="https://googleapis.com" rel="stylesheet" />
@@ -51,12 +51,12 @@
     .vfd-box { width: 100%; flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; background: #05080f; border: 1px solid #1b2838; border-radius: 12px; padding: 14px 10px; margin: 8px 0; box-shadow: inset 0 0 18px rgba(0, 245, 212, 0.08); }
     .vfd-value { font-family: var(--vfd-font); font-size: clamp(1.95rem, 3.4vw, 2.6rem); font-weight: 800; color: #00f5d4; text-shadow: 0 0 10px rgba(0, 245, 212, 0.75), 0 0 22px rgba(255, 0, 127, 0.45); letter-spacing: 1.5px; text-align: center; font-variant-numeric: tabular-nums; }
     .vfd-pill { margin-top: 8px; font-family: var(--vfd-font); font-size: 0.78rem; font-weight: 600; color: #ff70b8; background: rgba(255, 0, 127, 0.14); border: 1px solid rgba(255, 0, 127, 0.4); padding: 4px 12px; border-radius: 6px; letter-spacing: 1px; }
+    .harmonic-mate { margin-top: 8px; font-size: 0.70rem; color: var(--muted); letter-spacing: 0.6px; text-align: center; font-weight: 600; }
 
     .visualizer-card { background: var(--panel); border: 1px solid var(--border); border-radius: 16px; padding: 12px; display: flex; flex-direction: column; gap: 10px; }
     .viz-stage { position: relative; width: 100%; border-radius: 10px; overflow: hidden; background: #030407; cursor: pointer; }
     #eqCanvas { width: 100%; height: 280px; display: block; background: #030407; }
 
-    /* Fullscreen Visualizer & HUD Overlay */
     .viz-stage.is-fullscreen {
       position: fixed;
       inset: 0;
@@ -66,10 +66,7 @@
       border-radius: 0;
       padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
     }
-    .viz-stage.is-fullscreen #eqCanvas {
-      width: 100%;
-      height: 100%;
-    }
+    .viz-stage.is-fullscreen #eqCanvas { width: 100%; height: 100%; }
     .fs-hud {
       display: none;
       position: absolute;
@@ -81,9 +78,7 @@
       pointer-events: none;
       z-index: 10000;
     }
-    .viz-stage.is-fullscreen .fs-hud {
-      display: flex;
-    }
+    .viz-stage.is-fullscreen .fs-hud { display: flex; }
     .fs-readout-pill {
       display: flex;
       align-items: center;
@@ -95,30 +90,10 @@
       border-radius: 12px;
       box-shadow: 0 0 20px rgba(0, 0, 0, 0.65);
     }
-    .fs-metric {
-      display: flex;
-      flex-direction: column;
-    }
-    .fs-metric-label {
-      font-size: 0.64rem;
-      letter-spacing: 1px;
-      text-transform: uppercase;
-      color: var(--muted);
-      font-weight: 700;
-    }
-    .fs-metric-val {
-      font-family: var(--vfd-font);
-      font-size: 1.25rem;
-      font-weight: 800;
-      color: #00f5d4;
-      text-shadow: 0 0 8px rgba(0, 245, 212, 0.65);
-      font-variant-numeric: tabular-nums;
-    }
-    .fs-divider {
-      width: 1px;
-      height: 28px;
-      background: rgba(148, 163, 184, 0.25);
-    }
+    .fs-metric { display: flex; flex-direction: column; }
+    .fs-metric-label { font-size: 0.64rem; letter-spacing: 1px; text-transform: uppercase; color: var(--muted); font-weight: 700; }
+    .fs-metric-val { font-family: var(--vfd-font); font-size: 1.25rem; font-weight: 800; color: #00f5d4; text-shadow: 0 0 8px rgba(0, 245, 212, 0.65); font-variant-numeric: tabular-nums; }
+    .fs-divider { width: 1px; height: 28px; background: rgba(148, 163, 184, 0.25); }
     .fs-exit-btn {
       pointer-events: auto;
       min-height: 36px;
@@ -160,17 +135,18 @@
       </div>
     </header>
 
-    <!-- 1. KEY Card -->
+    <!-- 1. KEY Card + Harmonic Mates FYI -->
     <div class="card">
       <div class="card-header"><span>Key</span><span id="keyConfidence" class="sub-tag">--</span></div>
       <div class="vfd-box">
         <div id="keyDisplay" class="vfd-value">--</div>
         <div id="camelotDisplay" class="vfd-pill">CAMELOT --</div>
+        <div id="harmonicMateDisplay" class="harmonic-mate">HARMONIC MATES: --</div>
       </div>
       <div class="dial-footer"><span class="sub-tag">90s VFD Lock</span><span class="sub-tag">Hysteresis Filter</span></div>
     </div>
 
-    <!-- 2. Background Noise Gate & Input Gain Boost (Below Key, Above Tempo) -->
+    <!-- 2. Background Noise Gate & Input Gain Boost -->
     <div class="filter-bar">
       <div class="slider-group">
         <div class="slider-label"><span>Background Noise Gate</span><span id="gateVal">14%</span></div>
@@ -195,7 +171,7 @@
       </div>
     </div>
 
-    <!-- 4. Visualizer Box (Tap for Fullscreen + HUD) -->
+    <!-- 4. Visualizer Box -->
     <div class="visualizer-card">
       <div id="vizStage" class="viz-stage" title="Tap visualizer to toggle full screen">
         <canvas id="eqCanvas"></canvas>
@@ -215,7 +191,7 @@
         </div>
       </div>
 
-      <!-- 5. Oscillation Speed & Height Directly Below Visualizer Box -->
+      <!-- 5. Oscillation Speed & Height -->
       <div class="osc-sub-bar">
         <div class="slider-group">
           <div class="slider-label"><span>Oscillation Speed</span><span id="oscSpeedVal">1.00×</span></div>
@@ -246,11 +222,53 @@
 
     <div id="statusBar" class="status-bar">Ready. Tap the visualizer anytime for full screen with BPM & Key overlay.</div>
   </div>
-  <script src="app.js?v=4"></script>
+  <script src="app.js?v=5"></script>
   <script>
     if ('serviceWorker' in navigator) {
       navigator.serviceWorker.register('./sw.js').catch(() => {});
     }
+    // Guarantee valid 512x512 icon if local icon-512.png is missing or wrong dimensions
+    (function ensureValidPwaIcon() {
+      const probe = new Image();
+      probe.onload = () => {
+        if (probe.naturalWidth === 512 && probe.naturalHeight === 512) return;
+        injectFallbackManifest(probe);
+      };
+      probe.onerror = () => injectFallbackManifest(null);
+      probe.src = './icon-512.png';
+
+      function injectFallbackManifest(img) {
+        const c = document.createElement('canvas');
+        c.width = c.height = 512;
+        const ctx = c.getContext('2d');
+        ctx.fillStyle = '#05070a';
+        ctx.fillRect(0, 0, 512, 512);
+        if (img && img.naturalWidth > 0) {
+          ctx.drawImage(img, 0, 0, 512, 512);
+        } else {
+          const cols = ['#ff007f', '#ff8c00', '#fee440', '#00bbf9', '#00f5d4'];
+          for (let i = 0; i < 16; i++) {
+            const bars = 4 + Math.abs(7.5 - i) * 1.4;
+            for (let s = 0; s < bars; s++) {
+              ctx.fillStyle = cols[Math.min(4, Math.floor(s / 3))];
+              ctx.fillRect(36 + i * 28, 450 - s * 26, 22, 20);
+            }
+          }
+        }
+        const manifest = {
+          name: 'Music Machine',
+          short_name: 'MusicMachine',
+          start_url: window.location.href,
+          display: 'standalone',
+          background_color: '#05070a',
+          theme_color: '#05070a',
+          icons: [{ src: c.toDataURL('image/png'), sizes: '512x512', type: 'image/png' }]
+        };
+        const blob = new Blob([JSON.stringify(manifest)], { type: 'application/manifest+json' });
+        const link = document.getElementById('manifestLink');
+        if (link) link.href = URL.createObjectURL(blob);
+      }
+    })();
   </script>
 </body>
 </html>
