@@ -33,13 +33,10 @@
     button:active { transform: scale(0.97); }
     button.primary { background: linear-gradient(135deg, #00bbf9, #ff007f); border: none; color: #fff; }
     button.primary.listening { background: linear-gradient(135deg, #00f5d4, #00bbf9); color: #05070a; }
-    .filter-bar { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 12px; background: var(--panel); border: 1px solid var(--border); padding: 10px 16px; border-radius: 14px; }
+    .filter-bar { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 12px; background: var(--panel); border: 1px solid var(--border); padding: 10px 16px; border-radius: 14px; }
     .slider-group { display: flex; flex-direction: column; gap: 5px; }
     .slider-label { display: flex; justify-content: space-between; font-size: 0.75rem; color: var(--muted); font-weight: 600; text-transform: uppercase; letter-spacing: 0.5px; }
     input[type="range"] { width: 100%; accent-color: var(--accent); height: 6px; background: #1e293b; border-radius: 4px; cursor: pointer; }
-
-    .console-rack { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; align-items: stretch; }
-    @media (max-width: 520px) { .console-rack { grid-template-columns: 1fr; } }
 
     .card { background: var(--panel); border: 1px solid var(--border); border-radius: 16px; padding: 14px; display: flex; flex-direction: column; align-items: center; justify-content: space-between; }
     .card-header { width: 100%; display: flex; justify-content: space-between; align-items: center; font-size: 0.74rem; text-transform: uppercase; letter-spacing: 1px; color: var(--muted); font-weight: 700; }
@@ -49,12 +46,97 @@
     .mini-btns button { min-height: 30px; min-width: 38px; padding: 2px 8px; font-size: 0.78rem; border-radius: 7px; }
     .sub-tag { font-size: 0.74rem; color: var(--muted); font-variant-numeric: tabular-nums; }
 
-    .vfd-box { width: 100%; flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; background: #05080f; border: 1px solid #1b2838; border-radius: 12px; padding: 16px 10px; margin: 8px 0; box-shadow: inset 0 0 18px rgba(0, 245, 212, 0.08); }
+    .vfd-box { width: 100%; flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; background: #05080f; border: 1px solid #1b2838; border-radius: 12px; padding: 14px 10px; margin: 8px 0; box-shadow: inset 0 0 18px rgba(0, 245, 212, 0.08); }
     .vfd-value { font-family: var(--vfd-font); font-size: clamp(1.95rem, 3.4vw, 2.6rem); font-weight: 800; color: #00f5d4; text-shadow: 0 0 10px rgba(0, 245, 212, 0.75), 0 0 22px rgba(255, 0, 127, 0.45); letter-spacing: 1.5px; text-align: center; font-variant-numeric: tabular-nums; }
     .vfd-pill { margin-top: 8px; font-family: var(--vfd-font); font-size: 0.78rem; font-weight: 600; color: #ff70b8; background: rgba(255, 0, 127, 0.14); border: 1px solid rgba(255, 0, 127, 0.4); padding: 4px 12px; border-radius: 6px; letter-spacing: 1px; }
 
     .visualizer-card { background: var(--panel); border: 1px solid var(--border); border-radius: 16px; padding: 12px; display: flex; flex-direction: column; gap: 10px; }
-    #eqCanvas { width: 100%; height: 280px; display: block; border-radius: 10px; background: #030407; }
+    .viz-stage { position: relative; width: 100%; border-radius: 10px; overflow: hidden; background: #030407; cursor: pointer; }
+    #eqCanvas { width: 100%; height: 280px; display: block; background: #030407; }
+
+    /* Fullscreen Visualizer & HUD Overlay */
+    .viz-stage.is-fullscreen {
+      position: fixed;
+      inset: 0;
+      width: 100vw;
+      height: 100dvh;
+      z-index: 9999;
+      border-radius: 0;
+      padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+    }
+    .viz-stage.is-fullscreen #eqCanvas {
+      width: 100%;
+      height: 100%;
+    }
+    .fs-hud {
+      display: none;
+      position: absolute;
+      top: calc(14px + env(safe-area-inset-top));
+      left: calc(14px + env(safe-area-inset-left));
+      right: calc(14px + env(safe-area-inset-right));
+      justify-content: space-between;
+      align-items: flex-start;
+      pointer-events: none;
+      z-index: 10000;
+    }
+    .viz-stage.is-fullscreen .fs-hud {
+      display: flex;
+    }
+    .fs-readout-pill {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      background: rgba(5, 8, 15, 0.72);
+      backdrop-filter: blur(8px);
+      border: 1px solid rgba(0, 245, 212, 0.35);
+      padding: 8px 14px;
+      border-radius: 12px;
+      box-shadow: 0 0 20px rgba(0, 0, 0, 0.65);
+    }
+    .fs-metric {
+      display: flex;
+      flex-direction: column;
+    }
+    .fs-metric-label {
+      font-size: 0.64rem;
+      letter-spacing: 1px;
+      text-transform: uppercase;
+      color: var(--muted);
+      font-weight: 700;
+    }
+    .fs-metric-val {
+      font-family: var(--vfd-font);
+      font-size: 1.25rem;
+      font-weight: 800;
+      color: #00f5d4;
+      text-shadow: 0 0 8px rgba(0, 245, 212, 0.65);
+      font-variant-numeric: tabular-nums;
+    }
+    .fs-divider {
+      width: 1px;
+      height: 28px;
+      background: rgba(148, 163, 184, 0.25);
+    }
+    .fs-exit-btn {
+      pointer-events: auto;
+      min-height: 36px;
+      padding: 6px 12px;
+      font-size: 0.78rem;
+      background: rgba(14, 19, 28, 0.78);
+      border: 1px solid rgba(255, 0, 127, 0.5);
+      color: #ff70b8;
+      border-radius: 10px;
+    }
+
+    .osc-sub-bar {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+      gap: 12px;
+      background: #080c14;
+      border: 1px solid #1b2838;
+      padding: 10px 14px;
+      border-radius: 12px;
+    }
     .viz-toolbar { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; }
     .mode-pills { display: flex; flex-wrap: wrap; gap: 6px; }
     .mode-btn { min-height: 32px; padding: 4px 11px; font-size: 0.78rem; border-radius: 8px; background: #131b29; }
@@ -76,6 +158,17 @@
       </div>
     </header>
 
+    <!-- 1. KEY Card -->
+    <div class="card">
+      <div class="card-header"><span>Key</span><span id="keyConfidence" class="sub-tag">--</span></div>
+      <div class="vfd-box">
+        <div id="keyDisplay" class="vfd-value">--</div>
+        <div id="camelotDisplay" class="vfd-pill">CAMELOT --</div>
+      </div>
+      <div class="dial-footer"><span class="sub-tag">90s VFD Lock</span><span class="sub-tag">Hysteresis Filter</span></div>
+    </div>
+
+    <!-- 2. Background Noise Gate & Input Gain Boost (Below Key, Above Tempo) -->
     <div class="filter-bar">
       <div class="slider-group">
         <div class="slider-label"><span>Background Noise Gate</span><span id="gateVal">14%</span></div>
@@ -85,43 +178,54 @@
         <div class="slider-label"><span>Input Gain Boost</span><span id="gainVal">1.8×</span></div>
         <input id="gainSlider" type="range" min="5" max="50" value="18" />
       </div>
-      <div class="slider-group">
-        <div class="slider-label"><span>Oscillation Speed</span><span id="oscSpeedVal">1.00×</span></div>
-        <input id="oscSpeedSlider" type="range" min="1" max="300" value="100" />
+    </div>
+
+    <!-- 3. TEMPO Card -->
+    <div class="card">
+      <div class="card-header"><span>Tempo</span><div id="beatLed" class="beat-led" title="Beat Pulse"></div></div>
+      <div class="vfd-box">
+        <div id="tempDisplay" class="vfd-value">--.-</div>
+        <div id="bpmConfidence" class="vfd-pill">BPM WAITING</div>
       </div>
-      <div class="slider-group">
-        <div class="slider-label"><span>Oscillation Height</span><span id="oscHeightVal">1.0×</span></div>
-        <input id="oscHeightSlider" type="range" min="10" max="40" value="10" />
+      <div class="dial-footer">
+        <span class="sub-tag">Tempo Multiplier</span>
+        <div class="mini-btns"><button id="halfBtn">½×</button><button id="doubleBtn">2×</button></div>
       </div>
     </div>
 
-    <!-- KEY above TEMPO -->
-    <div class="console-rack">
-      <div class="card">
-        <div class="card-header"><span>Key</span><span id="keyConfidence" class="sub-tag">--</span></div>
-        <div class="vfd-box">
-          <div id="keyDisplay" class="vfd-value">--</div>
-          <div id="camelotDisplay" class="vfd-pill">CAMELOT --</div>
-        </div>
-        <div class="dial-footer"><span class="sub-tag">90s VFD Lock</span><span class="sub-tag">Hysteresis Filter</span></div>
-      </div>
-
-      <div class="card">
-        <div class="card-header"><span>Tempo</span><div id="beatLed" class="beat-led" title="Beat Pulse"></div></div>
-        <div class="vfd-box">
-          <div id="tempDisplay" class="vfd-value">--.-</div>
-          <div id="bpmConfidence" class="vfd-pill">BPM WAITING</div>
-        </div>
-        <div class="dial-footer">
-          <span class="sub-tag">Tempo Multiplier</span>
-          <div class="mini-btns"><button id="halfBtn">½×</button><button id="doubleBtn">2×</button></div>
-        </div>
-      </div>
-    </div>
-
-    <!-- Display Screen on Top, Options Below -->
+    <!-- 4. Visualizer Box (Tap for Fullscreen + HUD) -->
     <div class="visualizer-card">
-      <canvas id="eqCanvas"></canvas>
+      <div id="vizStage" class="viz-stage" title="Tap visualizer to toggle full screen">
+        <canvas id="eqCanvas"></canvas>
+        <div class="fs-hud">
+          <div class="fs-readout-pill">
+            <div class="fs-metric">
+              <span class="fs-metric-label">Key</span>
+              <span id="fsKeyVal" class="fs-metric-val">--</span>
+            </div>
+            <div class="fs-divider"></div>
+            <div class="fs-metric">
+              <span class="fs-metric-label">Tempo</span>
+              <span id="fsBpmVal" class="fs-metric-val">--.- BPM</span>
+            </div>
+          </div>
+          <button id="fsExitBtn" class="fs-exit-btn">Exit</button>
+        </div>
+      </div>
+
+      <!-- 5. Oscillation Speed & Height Directly Below Visualizer Box -->
+      <div class="osc-sub-bar">
+        <div class="slider-group">
+          <div class="slider-label"><span>Oscillation Speed</span><span id="oscSpeedVal">1.00×</span></div>
+          <input id="oscSpeedSlider" type="range" min="1" max="300" value="100" />
+        </div>
+        <div class="slider-group">
+          <div class="slider-label"><span>Oscillation Height</span><span id="oscHeightVal">1.0×</span></div>
+          <input id="oscHeightSlider" type="range" min="10" max="40" value="10" />
+        </div>
+      </div>
+
+      <!-- 6. Visualizer Mode Buttons -->
       <div class="viz-toolbar">
         <span style="font-size:0.74rem; text-transform:uppercase; letter-spacing:1px; color:var(--muted); font-weight:700;">Visualizer Display</span>
         <div class="mode-pills">
@@ -138,8 +242,8 @@
       </div>
     </div>
 
-    <div id="statusBar" class="status-bar">Ready. Choose "Start Mic" for external speakers or "System Audio" for direct playback.</div>
+    <div id="statusBar" class="status-bar">Ready. Tap the visualizer anytime for full screen with BPM & Key overlay.</div>
   </div>
-  <script src="app.js"></script>
+  <script src="app.js?v=3"></script>
 </body>
 </html>
