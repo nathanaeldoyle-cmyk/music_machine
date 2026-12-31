@@ -36,6 +36,7 @@ let sourceNode = null;
 let analyser = null;
 let gainNode = null;
 let currentStream = null;
+let activeInputMode = null;
 let wakeLockSentinel = null;
 let rafId = null;
 let isRunning = false;
@@ -103,6 +104,12 @@ let smoothedTunnel = null;
 let colEnergyBuffer = null;
 let gridScroll = 0;
 let lavaBlobs = [];
+
+const supportsSystemAudio = !!(navigator.mediaDevices && typeof navigator.mediaDevices.getDisplayMedia === 'function');
+if (!supportsSystemAudio && sysBtn) {
+  sysBtn.style.opacity = '0.45';
+  sysBtn.title = 'System Audio capture is only supported on desktop browsers';
+}
 
 function initLavaBlobs() {
   lavaBlobs = [];
@@ -802,61 +809,73 @@ function drawMainVisualizer(freqData, timeData, bufferLength) {
 
     for (let r = 0; r < rows; r++) {
       const t0 = Math.max(0, (r + subScroll) / rows);
-      const t1 = Math.min(1, (r * 1 + subScroll) / rows);
-if (t0 >= 1) continue;
-const persp0 = 1 - t0 * 0.86;
-const persp1 = 1 - t1 * 0.86;
-const y0 = horizonY + floorSpan * persp0;
-const y1 = horizonY + floorSpan * persp1;
-const spread0 = 1.25 * persp0;
-const spread1 = 1.25 * persp1;
-const fade = Math.pow(1 - t0, 1.35);
-const depthRow = r - rowShift;
-for (let c = 0; c < cols; c++) {
-const u0 = (c / cols) * 2 - 1;
-const u1 = ((c + 1) / cols) * 2 - 1;
-const x00 = centerX + u0 * (w * 0.5) * spread0;
-const x10 = centerX + u1 * (w * 0.5) * spread0;
-const x11 = centerX + u1 * (w * 0.5) * spread1;
-const x01 = centerX + u0 * (w * 0.5) * spread1;
-const hash = Math.abs(Math.sin(c * 12.9898 + depthRow * 78.233) * 43758.5453);
-const rand = hash - Math.floor(hash);
-const energy = colEnergyBuffer[c];
-const isLit = rand < (0.28 + energy * 0.68);
-const colorIdx = Math.floor(rand * GRID_PALETTE.length) % GRID_PALETTE.length;
-eqCtx.beginPath();
-eqCtx.moveTo(x00, y0);
-eqCtx.lineTo(x10, y0);
-eqCtx.lineTo(x11, y1);
-eqCtx.lineTo(x01, y1);
-eqCtx.closePath();
-if (isLit) {
-eqCtx.fillStyle = GRID_PALETTE[colorIdx];
-eqCtx.globalAlpha = (0.22 + energy * 0.78) * fade;
-eqCtx.fill();
-} else {
-eqCtx.fillStyle = 'rgba(15, 23, 42, 0.45)';
-eqCtx.globalAlpha = 0.55 * fade;
-eqCtx.fill();
-}
-eqCtx.globalAlpha = 0.85 * fade;
-eqCtx.strokeStyle = '#030407';
-eqCtx.lineWidth = Math.max(0.6, fade * 2.0);
-eqCtx.stroke();
-}}
-eqCtx.globalAlpha = 1.0;
-} else if (vizMode === 'lava') {
-let bassSum = 0;
-for (let i = 1; i <= 14; i++) bassSum += freqData[i] || 0;
-let bassNorm = (bassSum / 14) / 255;
-bassNorm = bassNorm <= noiseGatePct ? 0 : (bassNorm - noiseGatePct) / (1 - noiseGatePct);
-eqCtx.globalCompositeOperation = 'lighter';
-for (let i = 0; i < lavaBlobs.length; i++) {
-const b = lavaBlobs[i];
-const binVal = (freqData[2 + b.bandIdx * 3] || 0) / 255;
-const energy = binVal <= noiseGatePct ? 0 : (binVal - noiseGatePct) / (1 - noiseGatePct);
-b.yNorm += b.vy * (0.4 + oscSpeed * 0.85);
-if (b.yNorm > 0.94) {
+      const t1 = Math.min(1, (r + 1 + subScroll) / rows);
+      if (t0 >= 1) continue;
+
+      const persp0 = 1 - t0 * 0.86;
+      const persp1 = 1 - t1 * 0.86;
+      const y0 = horizonY + floorSpan * persp0;
+      const y1 = horizonY + floorSpan * persp1;
+      const spread0 = 1.25 * persp0;
+      const spread1 = 1.25 * persp1;
+      const fade = Math.pow(1 - t0, 1.35);
+      const depthRow = r - rowShift;
+
+      for (let c = 0; c < cols; c++) {
+        const u0 = (c / cols) * 2 - 1;
+        const u1 = ((c + 1) / cols) * 2 - 1;
+
+        const x00 = centerX + u0 * (w * 0.5) * spread0;
+        const x10 = centerX + u1 * (w * 0.5) * spread0;
+        const x11 = centerX + u1 * (w * 0.5) * spread1;
+        const x01 = centerX + u0 * (w * 0.5) * spread1;
+
+        const hash = Math.abs(Math.sin(c * 12.9898 + depthRow * 78.233) * 43758.5453);
+        const rand = hash - Math.floor(hash);
+        const energy = colEnergyBuffer[c];
+
+        const isLit = rand < (0.28 + energy * 0.68);
+        const colorIdx = Math.floor(rand * GRID_PALETTE.length) % GRID_PALETTE.length;
+
+        eqCtx.beginPath();
+        eqCtx.moveTo(x00, y0);
+        eqCtx.lineTo(x10, y0);
+        eqCtx.lineTo(x11, y1);
+        eqCtx.lineTo(x01, y1);
+        eqCtx.closePath();
+
+        if (isLit) {
+          eqCtx.fillStyle = GRID_PALETTE[colorIdx];
+          eqCtx.globalAlpha = (0.22 + energy * 0.78) * fade;
+          eqCtx.fill();
+        } else {
+          eqCtx.fillStyle = 'rgba(15, 23, 42, 0.45)';
+          eqCtx.globalAlpha = 0.55 * fade;
+          eqCtx.fill();
+        }
+
+        eqCtx.globalAlpha = 0.85 * fade;
+        eqCtx.strokeStyle = '#030407';
+        eqCtx.lineWidth = Math.max(0.6, fade * 2.0);
+        eqCtx.stroke();
+      }
+    }
+    eqCtx.globalAlpha = 1.0;
+  } else if (vizMode === 'lava') {
+    let bassSum = 0;
+    for (let i = 1; i <= 14; i++) bassSum += freqData[i] || 0;
+    let bassNorm = (bassSum / 14) / 255;
+    bassNorm = bassNorm <= noiseGatePct ? 0 : (bassNorm - noiseGatePct) / (1 - noiseGatePct);
+
+    eqCtx.globalCompositeOperation = 'lighter';
+
+    for (let i = 0; i < lavaBlobs.length; i++) {
+      const b = lavaBlobs[i];
+      const binVal = (freqData[2 + b.bandIdx * 3] || 0) / 255;
+      const energy = binVal <= noiseGatePct ? 0 : (binVal - noiseGatePct) / (1 - noiseGatePct);
+
+      b.yNorm += b.vy * (0.4 + oscSpeed * 0.85);
+      if (b.yNorm > 0.94) {
 b.yNorm = 0.94;
 b.vy = -Math.abs(b.vy);
 } else if (b.yNorm < 0.06) {
@@ -910,7 +929,9 @@ updateBeatLedDecay();
 updateKeyFromSpectrum(sharedFreqData, audioCtx.sampleRate, analyser.fftSize);
 drawMainVisualizer(sharedFreqData, sharedTimeData, sharedFreqData.length);
 }
-async function startStream(useSystemAudio) {
+function stopStream() {
+isRunning = false;
+activeInputMode = null;
 if (rafId) {
 cancelAnimationFrame(rafId);
 rafId = null;
@@ -927,9 +948,30 @@ if (currentStream) {
 currentStream.getTracks().forEach(t => t.stop());
 currentStream = null;
 }
+if (wakeLockSentinel) {
+try { wakeLockSentinel.release(); } catch (_) {}
+wakeLockSentinel = null;
+}
+micBtn.textContent = 'Start Mic';
+micBtn.classList.remove('listening');
+sysBtn.textContent = 'System Audio';
+sysBtn.classList.remove('listening');
+statusBar.textContent = 'Audio stopped. Tap Start Mic to resume.';
+}
+async function toggleStream(mode) {
+if (isRunning && activeInputMode === mode) {
+stopStream();
+return;
+}
+if (isRunning) stopStream();
+if (mode === 'sys' && !supportsSystemAudio) {
+statusBar.textContent = 'System Audio is only supported on desktop browsers. Use Start Mic on Android.';
+return;
+}
 try {
+statusBar.textContent = mode === 'sys' ? 'Requesting system audio...' : 'Requesting microphone access...';
 let stream;
-if (useSystemAudio) {
+if (mode === 'sys') {
 stream = await navigator.mediaDevices.getDisplayMedia({
 video: true,
 audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false }
@@ -956,6 +998,9 @@ sharedTimeData = new Uint8Array(analyser.fftSize);
 }
 sourceNode.connect(gainNode);
 gainNode.connect(analyser);
+stream.getAudioTracks() [0].addEventListener('ended', () => {
+if (isRunning) stopStream();
+});
 if ('wakeLock' in navigator && !wakeLockSentinel) {
 try {
 wakeLockSentinel = await navigator.wakeLock.request('screen');
@@ -964,13 +1009,19 @@ wakeLockSentinel.addEventListener('release', () => { wakeLockSentinel = null; })
 }
 resetStats();
 isRunning = true;
-micBtn.textContent = useSystemAudio ? 'Start Mic' : 'Mic Active';
-micBtn.classList.toggle('listening', !useSystemAudio);
-statusBar.textContent = useSystemAudio ? 'Active: Capturing direct computer audio.' : 'Active: Listening via microphone.';
+activeInputMode = mode;
+micBtn.textContent = mode === 'mic' ? 'Stop Mic' : 'Start Mic';
+micBtn.classList.toggle('listening', mode === 'mic');
+sysBtn.textContent = mode === 'sys' ? 'Stop System' : 'System Audio';
+sysBtn.classList.toggle('listening', mode === 'sys');
+statusBar.textContent = mode === 'sys' ? 'Active: Capturing direct computer audio.' : 'Active: Listening via microphone.';
 renderLoop();} catch (err) {
-statusBar.textContent = Audio error: ${err.message};
+activeInputMode = null;
+isRunning = false;
+statusBar.textContent = `Audio blocked: ${err.message}`;
 }
 }
-micBtn.addEventListener('click', () => startStream(false));
-sysBtn.addEventListener('click', () => startStream(true));
+micBtn.addEventListener('click', () => toggleStream('mic'));
+sysBtn.addEventListener('click', () => toggleStream('sys'));
 resizeCanvases();
+statusBar.textContent = 'Ready. Choose "Start Mic" or "System Audio".';
