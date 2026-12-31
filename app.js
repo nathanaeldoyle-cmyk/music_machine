@@ -203,23 +203,23 @@ document.querySelectorAll('.mode-btn').forEach(btn => {
 
 gateSlider.addEventListener('input', (e) => {
   noiseGatePct = Number(e.target.value) / 100;
-  gateVal.textContent = `${e.target.value}%`;
+  gateVal.textContent = e.target.value + '%';
 });
 
 gainSlider.addEventListener('input', (e) => {
   inputGain = Number(e.target.value) / 10;
-  gainVal.textContent = `${inputGain.toFixed(1)}×`;
+  gainVal.textContent = inputGain.toFixed(1) + '×';
   if (gainNode && audioCtx) gainNode.gain.setTargetAtTime(inputGain, audioCtx.currentTime, 0.03);
 });
 
 oscSpeedSlider.addEventListener('input', (e) => {
   oscSpeed = Number(e.target.value) / 100;
-  oscSpeedVal.textContent = `${oscSpeed.toFixed(2)}×`;
+  oscSpeedVal.textContent = oscSpeed.toFixed(2) + '×';
 });
 
 oscHeightSlider.addEventListener('input', (e) => {
   oscHeight = Number(e.target.value) / 10;
-  oscHeightVal.textContent = `${oscHeight.toFixed(1)}×`;
+  oscHeightVal.textContent = oscHeight.toFixed(1) + '×';
 });
 
 function syncCanvasSize(canvas, fallbackW, fallbackH) {
@@ -282,7 +282,7 @@ halfBtn.addEventListener('click', () => {
   if (rawBpm > 0) {
     const val = (rawBpm * bpmMultiplier).toFixed(1);
     tempDisplay.textContent = val;
-    fsBpmVal.textContent = `${val} BPM`;
+    fsBpmVal.textContent = val + ' BPM';
   }
 });
 doubleBtn.addEventListener('click', () => {
@@ -290,7 +290,7 @@ doubleBtn.addEventListener('click', () => {
   if (rawBpm > 0) {
     const val = (rawBpm * bpmMultiplier).toFixed(1);
     tempDisplay.textContent = val;
-    fsBpmVal.textContent = `${val} BPM`;
+    fsBpmVal.textContent = val + ' BPM';
   }
 });
 
@@ -359,11 +359,11 @@ function getHarmonicMates(camelotCode) {
   const prevNum = num === 1 ? 12 : num - 1;
   const nextNum = num === 12 ? 1 : num + 1;
 
-  const codes = [`${num}${oppLetter}`, `${prevNum}${letter}`, `${nextNum}${letter}`];
+  const codes = [num + oppLetter, prevNum + letter, nextNum + letter];
   const reverseLookup = Object.entries(CAMELOT_MAP);
   const labels = codes.map(code => {
     const match = reverseLookup.find(([, c]) => c === code);
-    return match ? `${match[0].toUpperCase()} (${code})` : code;
+    return match ? (match[0].toUpperCase() + ' (' + code + ')') : code;
   });
   return labels.join(' · ');
 }
@@ -373,11 +373,11 @@ function applyLockedKey(keyStr, score) {
   const upperKey = keyStr.toUpperCase();
   const cam = CAMELOT_MAP[keyStr] || '--';
   keyDisplay.textContent = upperKey;
-  camelotDisplay.textContent = `CAMELOT ${cam}`;
-  harmonicMateDisplay.textContent = `MATES: ${getHarmonicMates(cam)}`;
-  fsKeyVal.textContent = `${upperKey} (${cam})`;
+  camelotDisplay.textContent = 'CAMELOT ' + cam;
+  harmonicMateDisplay.textContent = 'MATES: ' + getHarmonicMates(cam);
+  fsKeyVal.textContent = upperKey + ' (' + cam + ')';
   const conf = Math.min(99, Math.max(25, Math.round(score * 100)));
-  keyConfidence.textContent = `LOCKED ${conf}%`;
+  keyConfidence.textContent = 'LOCKED ' + conf + '%';
 }
 
 function correlate(arr1, arr2) {
@@ -402,8 +402,8 @@ function getAllKeyScores(chroma) {
   const rotated = new Float32Array(12);
   for (let shift = 0; shift < 12; shift++) {
     for (let i = 0; i < 12; i++) rotated[i] = chroma[(i + shift) % 12];
-    results.push({ key: `${NOTES[shift]} Major`, score: correlate(rotated, MAJOR_PROFILE) });
-    results.push({ key: `${NOTES[shift]} Minor`, score: correlate(rotated, MINOR_PROFILE) });
+    results.push({ key: NOTES[shift] + ' Major', score: correlate(rotated, MAJOR_PROFILE) });
+    results.push({ key: NOTES[shift] + ' Minor', score: correlate(rotated, MINOR_PROFILE) });
   }
   results.sort((a, b) => b.score - a.score);
   return results;
@@ -462,8 +462,8 @@ function detectBeat(freqData) {
         rawBpm = bpm;
         const formattedBpm = (rawBpm * bpmMultiplier).toFixed(1);
         tempDisplay.textContent = formattedBpm;
-        fsBpmVal.textContent = `${formattedBpm} BPM`;
-        bpmConfidence.textContent = `LOCKED (${intervals.length} BEATS)`;
+        fsBpmVal.textContent = formattedBpm + ' BPM';
+        bpmConfidence.textContent = 'LOCKED (' + intervals.length + ' BEATS)';
       }
     }
   }
@@ -474,8 +474,8 @@ function updateBeatLedDecay() {
     beatGlow *= 0.88;
     const b = Math.round(36 + beatGlow * 213);
     const g = Math.round(28 + beatGlow * 159);
-    beatLed.style.background = `rgb(0, ${g}, ${b})`;
-    beatLed.style.boxShadow = `0 0 ${Math.round(beatGlow * 16)}px rgba(0, 187, 249, ${beatGlow.toFixed(2)})`;
+    beatLed.style.background = 'rgb(0, ' + g + ', ' + b + ')';
+    beatLed.style.boxShadow = '0 0 ' + Math.round(beatGlow * 16) + 'px rgba(0, 187, 249, ' + beatGlow.toFixed(2) + ')';
   } else {
     beatGlow = 0;
     beatLed.style.background = '#141c24';
@@ -876,151 +876,180 @@ function drawMainVisualizer(freqData, timeData, bufferLength) {
 
       b.yNorm += b.vy * (0.4 + oscSpeed * 0.85);
       if (b.yNorm > 0.94) {
-b.yNorm = 0.94;
-b.vy = -Math.abs(b.vy);
-} else if (b.yNorm < 0.06) {
-b.yNorm = 0.06;
-b.vy = Math.abs(b.vy);
+        b.yNorm = 0.94;
+        b.vy = -Math.abs(b.vy);
+      } else if (b.yNorm < 0.06) {
+        b.yNorm = 0.06;
+        b.vy = Math.abs(b.vy);
+      }
+
+      const swayX = Math.sin(oscPhase * 0.55 + b.wobbleSeed) * 0.06;
+      const cx = (b.xNorm + swayX) * w;
+      const cy = h - b.yNorm * h;
+
+      const pulseR = (b.baseR + energy * 26 * oscHeight + bassNorm * 14) * (w / 700);
+      const rx = Math.max(12, pulseR * (1 + 0.18 * Math.sin(oscPhase + b.wobbleSeed)));
+      const ry = Math.max(12, pulseR * (1 + 0.22 * Math.cos(oscPhase * 0.8 + b.wobbleSeed)));
+
+      const blobGrad = eqCtx.createRadialGradient(cx, cy, rx * 0.12, cx, cy, Math.max(rx, ry));
+      blobGrad.addColorStop(0.0, b.core);
+      blobGrad.addColorStop(0.65, b.edge);
+      blobGrad.addColorStop(1.0, 'rgba(3, 4, 7, 0)');
+
+      eqCtx.fillStyle = blobGrad;
+      eqCtx.beginPath();
+      eqCtx.ellipse(cx, cy, rx, ry, Math.sin(oscPhase * 0.3 + b.wobbleSeed) * 0.4, 0, Math.PI * 2);
+      eqCtx.fill();
+    }
+    eqCtx.globalCompositeOperation = 'source-over';
+  } else if (vizMode === 'sphere') {
+    const cx = w / 2;
+    const cy = h / 2;
+    const baseR = Math.min(w, h) * 0.24;
+    const spikes = 96;
+    const radialStep = Math.max(1, Math.floor((bufferLength * 0.45) / spikes));
+
+    for (let i = 0; i < spikes; i++) {
+      let sum = 0;
+      for (let j = 0; j < radialStep; j++) sum += freqData[i * radialStep + j] || 0;
+      let norm = (sum / radialStep) / 255;
+      norm = norm <= noiseGatePct ? 0 : (norm - noiseGatePct) / (1 - noiseGatePct);
+
+      const angle = (i / spikes) * Math.PI * 2 - Math.PI / 2 + oscPhase * 0.15;
+      const spikeLen = norm * (Math.min(w, h) * 0.23) * (0.65 + 0.35 * oscHeight);
+      eqCtx.strokeStyle = getRetro90sBandColor(norm);
+      eqCtx.lineWidth = 2.6;
+      eqCtx.beginPath();
+      eqCtx.moveTo(cx + Math.cos(angle) * baseR, cy + Math.sin(angle) * baseR);
+      eqCtx.lineTo(cx + Math.cos(angle) * (baseR + spikeLen), cy + Math.sin(angle) * (baseR + spikeLen));
+      eqCtx.stroke();
+    }
+  }
 }
-const swayX = Math.sin(oscPhase * 0.55 + b.wobbleSeed) * 0.06;
-const cx = (b.xNorm + swayX) * w;
-const cy = h - b.yNorm * h;
-const pulseR = (b.baseR + energy * 26 * oscHeight + bassNorm * 14) * (w / 700);
-const rx = Math.max(12, pulseR * (1 + 0.18 * Math.sin(oscPhase + b.wobbleSeed)));
-const ry = Math.max(12, pulseR * (1 + 0.22 * Math.cos(oscPhase * 0.8 + b.wobbleSeed)));
-const blobGrad = eqCtx.createRadialGradient(cx, cy, rx * 0.12, cx, cy, Math.max(rx, ry));
-blobGrad.addColorStop(0.0, b.core);
-blobGrad.addColorStop(0.65, b.edge);
-blobGrad.addColorStop(1.0, 'rgba(3, 4, 7, 0)');
-eqCtx.fillStyle = blobGrad;
-eqCtx.beginPath();
-eqCtx.ellipse(cx, cy, rx, ry, Math.sin(oscPhase * 0.3 + b.wobbleSeed) * 0.4, 0, Math.PI * 2);
-eqCtx.fill();}
-eqCtx.globalCompositeOperation = 'source-over';
-} else if (vizMode === 'sphere') {
-const cx = w / 2;
-const cy = h / 2;
-const baseR = Math.min(w, h) * 0.24;
-const spikes = 96;
-const radialStep = Math.max(1, Math.floor((bufferLength * 0.45) / spikes));
-for (let i = 0; i < spikes; i++) {
-let sum = 0;
-for (let j = 0; j < radialStep; j++) sum += freqData[i * radialStep + j] || 0;
-let norm = (sum / radialStep) / 255;
-norm = norm <= noiseGatePct ? 0 : (norm - noiseGatePct) / (1 - noiseGatePct);
-const angle = (i / spikes) * Math.PI * 2 - Math.PI / 2 + oscPhase * 0.15;
-const spikeLen = norm * (Math.min(w, h) * 0.23) * (0.65 + 0.35 * oscHeight);
-eqCtx.strokeStyle = getRetro90sBandColor(norm);
-eqCtx.lineWidth = 2.6;
-eqCtx.beginPath();
-eqCtx.moveTo(cx + Math.cos(angle) * baseR, cy + Math.sin(angle) * baseR);
-eqCtx.lineTo(cx + Math.cos(angle) * (baseR + spikeLen), cy + Math.sin(angle) * (baseR + spikeLen));
-eqCtx.stroke();
-}}
-}
+
 function renderLoop() {
-if (!isRunning) return;
-rafId = requestAnimationFrame(renderLoop);
-if (document.hidden) return;
-analyser.getByteFrequencyData(sharedFreqData);
-analyser.getByteTimeDomainData(sharedTimeData);
-detectBeat(sharedFreqData);
-updateBeatLedDecay();
-updateKeyFromSpectrum(sharedFreqData, audioCtx.sampleRate, analyser.fftSize);
-drawMainVisualizer(sharedFreqData, sharedTimeData, sharedFreqData.length);
+  if (!isRunning) return;
+  rafId = requestAnimationFrame(renderLoop);
+
+  if (document.hidden) return;
+
+  analyser.getByteFrequencyData(sharedFreqData);
+  analyser.getByteTimeDomainData(sharedTimeData);
+
+  detectBeat(sharedFreqData);
+  updateBeatLedDecay();
+  updateKeyFromSpectrum(sharedFreqData, audioCtx.sampleRate, analyser.fftSize);
+  drawMainVisualizer(sharedFreqData, sharedTimeData, sharedFreqData.length);
 }
+
 function stopStream() {
-isRunning = false;
-activeInputMode = null;
-if (rafId) {
-cancelAnimationFrame(rafId);
-rafId = null;
+  isRunning = false;
+  activeInputMode = null;
+
+  if (rafId) {
+    cancelAnimationFrame(rafId);
+    rafId = null;
+  }
+  if (sourceNode) {
+    try { sourceNode.disconnect(); } catch (_) {}
+    sourceNode = null;
+  }
+  if (gainNode) {
+    try { gainNode.disconnect(); } catch (_) {}
+    gainNode = null;
+  }
+  if (currentStream) {
+    currentStream.getTracks().forEach(t => t.stop());
+    currentStream = null;
+  }
+  if (wakeLockSentinel) {
+    try { wakeLockSentinel.release(); } catch (_) {}
+    wakeLockSentinel = null;
+  }
+
+  micBtn.textContent = 'Start Mic';
+  micBtn.classList.remove('listening');
+  sysBtn.textContent = 'System Audio';
+  sysBtn.classList.remove('listening');
+  statusBar.textContent = 'Audio stopped. Tap Start Mic to resume.';
 }
-if (sourceNode) {
-try { sourceNode.disconnect(); } catch () {}
-sourceNode = null;
-}
-if (gainNode) {
-try { gainNode.disconnect(); } catch () {}
-gainNode = null;
-}
-if (currentStream) {
-currentStream.getTracks().forEach(t => t.stop());
-currentStream = null;
-}
-if (wakeLockSentinel) {
-try { wakeLockSentinel.release(); } catch (_) {}
-wakeLockSentinel = null;
-}
-micBtn.textContent = 'Start Mic';
-micBtn.classList.remove('listening');
-sysBtn.textContent = 'System Audio';
-sysBtn.classList.remove('listening');
-statusBar.textContent = 'Audio stopped. Tap Start Mic to resume.';
-}
+
 async function toggleStream(mode) {
-if (isRunning && activeInputMode === mode) {
-stopStream();
-return;
+  if (isRunning && activeInputMode === mode) {
+    stopStream();
+    return;
+  }
+
+  if (isRunning) stopStream();
+
+  if (mode === 'sys' && !supportsSystemAudio) {
+    statusBar.textContent = 'System Audio is only supported on desktop browsers. Use Start Mic on Android.';
+    return;
+  }
+
+  try {
+    statusBar.textContent = mode === 'sys' ? 'Requesting system audio...' : 'Requesting microphone access...';
+    let stream;
+    if (mode === 'sys') {
+      stream = await navigator.mediaDevices.getDisplayMedia({
+        video: true,
+        audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false }
+      });
+      stream.getVideoTracks().forEach(t => t.stop());
+      if (stream.getAudioTracks().length === 0) throw new Error('No system audio shared.');
+    } else {
+      stream = await navigator.mediaDevices.getUserMedia({
+        audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false, channelCount: 1 }
+      });
+    }
+
+    currentStream = stream;
+    if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+    if (audioCtx.state === 'suspended') await audioCtx.resume();
+
+    sourceNode = audioCtx.createMediaStreamSource(stream);
+    gainNode = audioCtx.createGain();
+    gainNode.gain.value = inputGain;
+
+    if (!analyser) {
+      analyser = audioCtx.createAnalyser();
+      analyser.fftSize = 2048;
+      analyser.smoothingTimeConstant = 0.52;
+      sharedFreqData = new Uint8Array(analyser.frequencyBinCount);
+      sharedTimeData = new Uint8Array(analyser.fftSize);
+    }
+
+    sourceNode.connect(gainNode);
+    gainNode.connect(analyser);
+
+    stream.getAudioTracks()[0].addEventListener('ended', () => {
+      if (isRunning) stopStream();
+    });
+
+    if ('wakeLock' in navigator && !wakeLockSentinel) {
+      try {
+        wakeLockSentinel = await navigator.wakeLock.request('screen');
+        wakeLockSentinel.addEventListener('release', () => { wakeLockSentinel = null; });
+      } catch (_) {}
+    }
+
+    resetStats();
+    isRunning = true;
+    activeInputMode = mode;
+
+    micBtn.textContent = mode === 'mic' ? 'Stop Mic' : 'Start Mic';
+    micBtn.classList.toggle('listening', mode === 'mic');
+    sysBtn.textContent = mode === 'sys' ? 'Stop System' : 'System Audio';
+    sysBtn.classList.toggle('listening', mode === 'sys');
+    statusBar.textContent = mode === 'sys' ? 'Active: Capturing direct computer audio.' : 'Active: Listening via microphone.';
+    renderLoop();
+  } catch (err) {
+    activeInputMode = null;
+    isRunning = false;
+    statusBar.textContent = 'Audio blocked: ' + err.message;
+  }
 }
-if (isRunning) stopStream();
-if (mode === 'sys' && !supportsSystemAudio) {
-statusBar.textContent = 'System Audio is only supported on desktop browsers. Use Start Mic on Android.';
-return;
-}
-try {
-statusBar.textContent = mode === 'sys' ? 'Requesting system audio...' : 'Requesting microphone access...';
-let stream;
-if (mode === 'sys') {
-stream = await navigator.mediaDevices.getDisplayMedia({
-video: true,
-audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false }
-});
-stream.getVideoTracks().forEach(t => t.stop());
-if (stream.getAudioTracks().length === 0) throw new Error('No system audio shared.');
-} else {
-stream = await navigator.mediaDevices.getUserMedia({
-audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false, channelCount: 1 }
-});
-}
-currentStream = stream;
-if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
-if (audioCtx.state === 'suspended') await audioCtx.resume();
-sourceNode = audioCtx.createMediaStreamSource(stream);
-gainNode = audioCtx.createGain();
-gainNode.gain.value = inputGain;
-if (!analyser) {
-analyser = audioCtx.createAnalyser();
-analyser.fftSize = 2048;
-analyser.smoothingTimeConstant = 0.52;
-sharedFreqData = new Uint8Array(analyser.frequencyBinCount);
-sharedTimeData = new Uint8Array(analyser.fftSize);
-}
-sourceNode.connect(gainNode);
-gainNode.connect(analyser);
-stream.getAudioTracks() [0].addEventListener('ended', () => {
-if (isRunning) stopStream();
-});
-if ('wakeLock' in navigator && !wakeLockSentinel) {
-try {
-wakeLockSentinel = await navigator.wakeLock.request('screen');
-wakeLockSentinel.addEventListener('release', () => { wakeLockSentinel = null; });
-} catch (_) {}
-}
-resetStats();
-isRunning = true;
-activeInputMode = mode;
-micBtn.textContent = mode === 'mic' ? 'Stop Mic' : 'Start Mic';
-micBtn.classList.toggle('listening', mode === 'mic');
-sysBtn.textContent = mode === 'sys' ? 'Stop System' : 'System Audio';
-sysBtn.classList.toggle('listening', mode === 'sys');
-statusBar.textContent = mode === 'sys' ? 'Active: Capturing direct computer audio.' : 'Active: Listening via microphone.';
-renderLoop();} catch (err) {
-activeInputMode = null;
-isRunning = false;
-statusBar.textContent = `Audio blocked: ${err.message}`;
-}
-}
+
 micBtn.addEventListener('click', () => toggleStream('mic'));
 sysBtn.addEventListener('click', () => toggleStream('sys'));
 resizeCanvases();
